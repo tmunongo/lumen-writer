@@ -17,3 +17,7 @@ Use genuine manuscript text for design review. Inspect a narrow and a wide windo
 ## Native workspace review
 
 An independent oil-ui review scored the light, dark and Focus layouts 8/10. The review identified low contrast in the selected chapter and a divider that drew attention away from the manuscript. The final treatment uses explicit selection colors in both appearances, a quieter divider and matching numbers beside a source and its citation. The native editor checks cover switching into and out of Focus at the same caret position. VoiceOver and system dictation still need hands-on checks.
+
+## Read-through
+
+Follow a chapter from its running manuscript title to the chapter heading and prose. Use a serif reading face and the system typeface for controls. Amber marks identify private revision notes. Each mark has a native margin button that opens its note without breaking the reading column. The sources pane groups citations and unused research by chapter. An independent oil-ui visual review scored the reader 8/10 before the final heading and margin refinements.

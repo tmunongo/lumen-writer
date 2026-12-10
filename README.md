@@ -26,7 +26,7 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 
 ## Read and revise the whole manuscript
 
-Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Mark Passage** to leave a private revision note. **Notes → Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
+Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Mark Passage** to leave a private revision note. Click the amber margin marker to open its note. **Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
 
 Open **Sources** in the reader to check your evidence chapter by chapter. **Cited** shows each use and jumps to its location. **Uncited** shows saved research that has yet to appear in that chapter. **Open in Chapter** takes you to the draft with that source open in the research margin.
 

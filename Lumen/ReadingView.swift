@@ -213,7 +213,15 @@ private final class PaperTextView: NSTextView {
         guard let window else { return }
         var visibleIDs = Set<UUID>()
         var lastY: CGFloat?
-        for (range, id) in marks.sorted(by: { $0.0.location < $1.0.location }) {
+        var viewportOffsets: Range<Int>?
+        if let layout = textLayoutManager, let content = layout.textContentManager,
+           let viewport = layout.textViewportLayoutController.viewportRange {
+            let lower = content.offset(from: content.documentRange.location, to: viewport.location)
+            let upper = content.offset(from: content.documentRange.location, to: viewport.endLocation)
+            if lower >= 0, upper > lower { viewportOffsets = lower..<upper }
+        }
+        for (range, id) in marks {
+            if let viewportOffsets, !viewportOffsets.contains(range.location) { continue }
             let rect = firstRect(forCharacterRange: NSRange(location: range.location, length: 1), actualRange: nil)
             let line = convert(window.convertFromScreen(rect), from: nil)
             guard !line.isEmpty, visibleRect.intersects(line), lastY.map({ abs($0 - line.midY) > 12 }) ?? true else { continue }
@@ -322,7 +330,7 @@ private struct ReadingPaper: NSViewRepresentable {
         storage.removeAttribute(.backgroundColor, range: whole)
         storage.removeAttribute(revisionMark, range: whole)
         storage.removeAttribute(.toolTip, range: whole)
-        paper.marks = []
+        var marks: [(NSRange, UUID)] = []
         let sections = Dictionary(uniqueKeysWithValues: copy.sections.map { ($0.sheet.id, $0) })
         let sheets = copy.sections.map(\.sheet)
         for note in notes {
@@ -331,10 +339,11 @@ private struct ReadingPaper: NSViewRepresentable {
                 let range = NSRange(location: part.bodyRange.location + match.range.location, length: match.range.length)
                 storage.addAttributes([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.24),
                                        .toolTip: note.comment, revisionMark: note.id.uuidString], range: range)
-                paper.marks.append((range, note.id))
+                marks.append((range, note.id))
             }
         }
         storage.endEditing()
+        paper.marks = marks.sorted { $0.0.location < $1.0.location }
         paper.needsDisplay = true
         if newCopy {
             paper.setSelectedRange(NSRange(location: 0, length: 0))
