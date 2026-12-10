@@ -24,6 +24,14 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 5. Use **Focus Writing** for drafting. **Revise Sheet** runs an optional English-language pass for long sentences, repeated wording and common adverbs. Selecting a finding selects that passage in the editor.
 6. Use **File → Export** to compile the current chapter or entire manuscript as Markdown or a reading PDF. Attributions follow citation order. Chapter notes and personal takeaways stay in the project.
 
+## Outline a manuscript
+
+Choose **Manuscript Outline** at the top of the sidebar, or press **⌥⌘O**. Add a premise for the book and a synopsis under any chapter or sheet. You can plan a chapter before writing its first line. Click **Add Chapter** to create one, or use **+** beside a chapter to add a sheet there.
+
+Drag chapters to reorder them, or drag sheets within their chapter. Each row’s **…** menu also offers **Rename**, **Move Up**, and **Move Down**. The new order carries through to the draft, read-through, and exports. Click a title to write there, or choose **Done** to return to your place.
+
+![A manuscript outline with its premise, chapters, sheets and synopses](docs/outline.png)
+
 ## Format and comment while drafting
 
 Use the **Format** toolbar menu for headings, subheadings, block quotations, bulleted lists, or body text. Press **⌘B** or **⌘I** to format selected words or switch emphasis on for the next words you type. Return continues a list. Return on an empty bullet ends it. The editor displays the formatted prose by default. Choose **Format → Show Markdown** to see the punctuation stored in your files.
@@ -40,7 +48,7 @@ Open **Sources** in the reader to check your evidence chapter by chapter. **Cite
 
 ## Files and recovery
 
-`Manuscript.json` records chapter order, titles and research. `Sheets/` holds UTF-8 Markdown and `Notes/` holds private chapter notes. Private passage notes are stored separately in `Revision Notes.json` when the first note is saved. The file travels with the manuscript and stays out of exports. IDs keep references intact when titles change. Splitting publishes both halves together and retains the original backing file. Copy the entire folder to make an independent backup.
+`Manuscript.json` records chapter order, titles and research. `Sheets/` holds UTF-8 Markdown and `Notes/` holds private chapter notes. The optional `Outline.json` stores the premise and synopses by stable ID and travels with the project in iCloud Drive. These planning notes stay out of manuscript exports. Private passage notes are stored separately in `Revision Notes.json` when the first note is saved. The file travels with the manuscript and stays out of exports. IDs keep references intact when titles change. Splitting publishes both halves together and retains the original backing file. Copy the entire folder to make an independent backup.
 
 Lumen checks the expected file contents before it saves. Conflicting drafts or chapter orders are preserved in **Manuscript → Open Recovery Folder**. The current disk version remains in the project. Compare the recovered file with that version before restoring any text or ordering. Use **Reload from Disk** to open the current version.
 
