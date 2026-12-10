@@ -12,12 +12,44 @@ struct DraftComment: Identifiable {
 extension Workspace {
     func draftSelectionChanged(_ range: NSRange) {
         caret = range
-        let selected = range.length > 0
+        let selected = range.length > 0 && Range(range, in: text).map { !text[$0].allSatisfy(\.isWhitespace) } == true
         if hasPassageSelection != selected { hasPassageSelection = selected }
     }
 
     var sheetComments: [RevisionNote] {
-        revisionNotes.filter { $0.anchor.sheetID == selected }
+        revisionNotes.filter { (commentLocations[$0.id] ?? $0.anchor.sheetID) == selected }
+    }
+
+    // A split replaces backing files. Confirm the destination across sheets before highlighting either half.
+    func indexMovedComments() {
+        commentIndexTask?.cancel()
+        guard let book, let files else { return }
+        let sheets = book.chapters.flatMap(\.sheets)
+        let moved = revisionNotes.filter { note in
+            sheets.first { $0.id == note.anchor.sheetID }?.file != note.anchor.backingID
+        }
+        guard !moved.isEmpty else {
+            if !commentLocations.isEmpty { commentLocations = [:] }
+            return
+        }
+        commentIndexTask = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) { () -> [UUID: UUID] in
+                var locations: [UUID: UUID] = [:], cache: [UUID: String] = [:]
+                for note in moved {
+                    if Task.isCancelled { break }
+                    let match = try? note.anchor.locate(in: sheets) { sheet in
+                        if let text = cache[sheet.id] { return text }
+                        let text = try files.readText(sheet)
+                        cache[sheet.id] = text
+                        return text
+                    }
+                    locations[note.id] = match?.sheetID
+                }
+                return locations
+            }
+            let locations = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled, self?.commentLocations != locations { self?.commentLocations = locations }
+        }
     }
 
     func addDraftComment() {
@@ -57,6 +89,18 @@ extension Workspace {
             editingNote = try markPassage(draft.anchor, comment: comment, chapter: draft.chapter)
         }
         commentForm = nil
+    }
+}
+
+struct DraftCommentCommand: View {
+    @ObservedObject var model: Workspace
+    var body: some View {
+        Button("Add Comment to Selection…") {
+            guard let editor = model.editor.view, editor.window?.firstResponder === editor else { return }
+            model.addDraftComment()
+        }
+        .keyboardShortcut("m", modifiers: [.command, .shift])
+        .disabled(!model.hasPassageSelection || !model.editable || model.reading || model.commentForm != nil || model.naming != nil)
     }
 }
 

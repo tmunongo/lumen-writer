@@ -86,16 +86,37 @@ struct PassageAnchor: Codable, Equatable {
 
     func matches(in text: String, sheet: UUID) -> [Match] {
         guard !quote.isEmpty else { return [] }
+        var ranges = Self.occurrences(of: quote, in: text)
+        if text.contains(where: { "*_#>".contains($0) }) || quote.contains(where: { "*_#>".contains($0) }) {
+            let visible = PassageText(text)
+            for match in Self.occurrences(of: visibleQuote, in: visible.string) {
+                let range = visible.sourceRange(for: match)
+                if !ranges.contains(where: { NSIntersectionRange($0, range).length > 0 }) { ranges.append(range) }
+            }
+        }
+        return ranges.compactMap { match in
+            guard let span = Range(match, in: text) else { return nil }
+            let left = zip(before.reversed(), text[..<span.lowerBound].reversed()).prefix(while: { $0 == $1 }).count
+            let right = zip(after, text[span.upperBound...]).prefix(while: { $0 == $1 }).count
+            return Match(sheetID: sheet, range: match, evidence: left + right)
+        }
+    }
+
+    private var visibleQuote: String {
+        let context = PassageText(before + quote + after)
+        let start = context.visibleOffset(before.utf16.count)
+        let end = context.visibleOffset(before.utf16.count + quote.utf16.count)
+        return (context.string as NSString).substring(with: NSRange(location: start, length: end - start))
+    }
+
+    private static func occurrences(of quote: String, in text: String) -> [NSRange] {
+        guard !quote.isEmpty else { return [] }
         let raw = text as NSString
-        var start = 0, results: [Match] = []
+        var start = 0, results: [NSRange] = []
         while start < raw.length {
             let match = raw.range(of: quote, options: .literal, range: NSRange(location: start, length: raw.length - start))
             guard match.location != NSNotFound, match.length > 0 else { break }
-            if let span = Range(match, in: text) {
-                let left = zip(before.reversed(), text[..<span.lowerBound].reversed()).prefix(while: { $0 == $1 }).count
-                let right = zip(after, text[span.upperBound...]).prefix(while: { $0 == $1 }).count
-                results.append(Match(sheetID: sheet, range: match, evidence: left + right))
-            }
+            results.append(match)
             start = NSMaxRange(match)
         }
         return results
@@ -129,9 +150,9 @@ struct PassageAnchor: Codable, Equatable {
     }
 
     var displayQuote: String {
-        let value = quote as NSString
-        let rendered = NSMutableString(string: quote)
-        for match in Source.markerPattern.matches(in: quote, range: NSRange(location: 0, length: value.length)).reversed() {
+        let value = visibleQuote as NSString
+        let rendered = NSMutableString(string: value as String)
+        for match in Source.markerPattern.matches(in: value as String, range: NSRange(location: 0, length: value.length)).reversed() {
             let number = match.range(at: 1)
             rendered.replaceCharacters(in: match.range, with: number.location == NSNotFound ? "[source]" : "[\(value.substring(with: number))]")
         }
@@ -201,10 +222,11 @@ extension Workspace {
         }
         select(target.sheetID)
         guard selected == target.sheetID, editable,
-              let span = Range(target.range, in: text), String(text[span]) == anchor.quote else {
+              anchor.matches(in: text, sheet: target.sheetID).contains(where: { $0.range == target.range }) else {
             throw CheckInput("This passage changed during the read-through. Open the note again.")
         }
         if focus { toggleFocus() }
+        if sheet?.file != anchor.backingID { commentLocations[note.id] = target.sheetID }
         editingNote = note
         caret = target.range
         if reading {

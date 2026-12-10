@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class EditorHandle: ObservableObject {
     weak var view: NSTextView?
+    @Published var emphasis: Set<WritingFormat> = []
 
     func focus() { view?.window?.makeFirstResponder(view) }
 
@@ -14,55 +15,16 @@ final class EditorHandle: ObservableObject {
         view.scrollRangeToVisible(range)
     }
 
+    func format(_ format: WritingFormat) {
+        guard let editor = view as? WritingTextView, editor.isEditable else { return }
+        focus()
+        editor.applyFormat(format)
+    }
+
     func insert(_ value: String) {
         guard let view else { return }
         focus()
         view.insertText(value, replacementRange: view.selectedRange())
-    }
-}
-
-private final class WritingTextView: NSTextView {
-    var columnWidth: CGFloat = 650 { didSet { updateInsets() } }
-
-    var addComment: (() -> Void)?
-    var commentAtClick: (() -> Void)?
-    var findComment: ((Int) -> RevisionNote?)?
-    var showComment: ((RevisionNote) -> Void)?
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let menu = super.menu(for: event) else { return nil }
-        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-        let item = NSMenuItem(title: "Add Comment…", action: #selector(composeComment), keyEquivalent: "")
-        item.target = self
-        if selectedRange().length > 0 && isEditable { menu.insertItem(item, at: 0) }
-        if let note = findComment?(index) {
-            commentAtClick = { [weak self] in self?.showComment?(note) }
-            let show = NSMenuItem(title: "Show Comment", action: #selector(openComment), keyEquivalent: "")
-            show.target = self
-            menu.insertItem(show, at: 0)
-        }
-        return menu
-    }
-
-    @objc private func composeComment() { addComment?() }
-    @objc private func openComment() { commentAtClick?() }
-
-    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string else { return super.writeSelection(to: board, type: type) }
-        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
-        guard !ranges.isEmpty else { return false }
-        let raw = string as NSString
-        return board.setString(ranges.map { raw.substring(with: $0) }.joined(separator: "\n"), forType: .string)
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        updateInsets()
-    }
-
-    private func updateInsets() {
-        let inset = NSSize(width: max(24, (bounds.width - columnWidth) / 2), height: 38)
-        if textContainerInset != inset { textContainerInset = inset }
     }
 }
 
@@ -72,6 +34,7 @@ struct ManuscriptEditor: NSViewRepresentable {
     let position: NSRange
     let size: CGFloat
     let columns: Double
+    let showMarkup: Bool
     let editable: Bool
     let handle: EditorHandle
     let sheet: Sheet
@@ -105,6 +68,9 @@ struct ManuscriptEditor: NSViewRepresentable {
         editor.textContainer?.widthTracksTextView = true
         context.coordinator.view = editor
         editor.delegate = context.coordinator
+        editor.updateEmphasis = { [weak handle] active in
+            if handle?.emphasis != active { handle?.emphasis = active }
+        }
         editor.findComment = { [weak coordinator = context.coordinator] index in
             coordinator?.marks.first { NSLocationInRange(index, $0.range) }?.note
         }
@@ -116,6 +82,8 @@ struct ManuscriptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? WritingTextView else { return }
         let coordinator = context.coordinator
+        let modeChanged = editor.showMarkup != showMarkup
+        editor.showMarkup = showMarkup
         let newNotes = coordinator.parent.comments != comments
         coordinator.parent = self
         editor.addComment = addComment
@@ -128,6 +96,7 @@ struct ManuscriptEditor: NSViewRepresentable {
         let newSize = coordinator.size != size
         coordinator.size = size
         if newDocument || (!editor.hasMarkedText() && editor.string != text) {
+            editor.resetTypingFormat()
             let oldSelection = newDocument ? position : editor.selectedRange()
             editor.breakUndoCoalescing()
             editor.string = text
@@ -141,6 +110,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             editor.setSelectedRange(range)
             coordinator.updateMarks(in: editor)
             coordinator.styleAll(editor)
+            DispatchQueue.main.async { [weak editor] in editor?.reportEmphasis() }
             editor.scrollRangeToVisible(range)
             if newDocument {
                 DispatchQueue.main.async { [weak editor] in
@@ -151,7 +121,7 @@ struct ManuscriptEditor: NSViewRepresentable {
         } else if newNotes {
             coordinator.updateMarks(in: editor)
             coordinator.styleAll(editor)
-        } else if newSize { coordinator.styleAll(editor) }
+        } else if newSize || modeChanged { coordinator.styleAll(editor) }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -167,8 +137,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             markupTask?.cancel()
             let sheet = parent.sheet
             marks = parent.comments.compactMap { note in
-                guard note.anchor.backingID == sheet.file,
-                      let match = try? note.anchor.locate(in: [sheet], read: { _ in editor.string }) else { return nil }
+                guard let match = try? note.anchor.locate(in: [sheet], read: { _ in editor.string }) else { return nil }
                 return (note, match.range)
             }
         }
@@ -199,8 +168,10 @@ struct ManuscriptEditor: NSViewRepresentable {
             guard !updating, let view else { return }
             // TextKit can complete undo without calling textDidChange. Publish before SwiftUI redraws.
             parent.change(view.string)
+            (view as? WritingTextView)?.resetTypingFormat()
             updateMarks(in: view)
             styleAll(view)
+            (view as? WritingTextView)?.reportEmphasis()
         }
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
@@ -235,15 +206,15 @@ struct ManuscriptEditor: NSViewRepresentable {
             restyle(editor, ranges: [pendingEdit, editor.selectedRange()].compactMap { $0 })
             pendingEdit = nil
             scheduleMarks(in: editor)
+            (editor as? WritingTextView)?.reportEmphasis()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !updating, let editor = notification.object as? NSTextView else { return }
             let selected = editor.selectedRange()
+            (editor as? WritingTextView)?.selectionMoved()
+            (editor as? WritingTextView)?.reportEmphasis()
             parent.selection(selected)
-            guard !editor.hasMarkedText() else { return }
-            let previous = (notification.userInfo?["NSOldSelectedCharacterRange"] as? NSValue)?.rangeValue
-            restyle(editor, ranges: [previous, selected].compactMap { $0 })
         }
 
         func styleAll(_ editor: NSTextView) {
@@ -259,14 +230,13 @@ struct ManuscriptEditor: NSViewRepresentable {
                 .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: paragraph
             ]
-            let selected = editor.selectedRange()
             storage.beginEditing()
             for candidate in ranges where candidate.location <= string.length {
                 let valid = NSRange(location: candidate.location, length: min(candidate.length, string.length - candidate.location))
                 let range = string.paragraphRange(for: valid)
                 guard range.length > 0 else { continue }
                 storage.setAttributes(base, range: range)
-                MarkdownStyle.apply(to: storage, range: range, selection: selected, size: size)
+                MarkdownStyle.apply(to: storage, range: range, size: size, showMarkup: parent.showMarkup)
                 for mark in marks {
                     let span = NSIntersectionRange(range, mark.range)
                     if span.length > 0 {
@@ -282,13 +252,14 @@ struct ManuscriptEditor: NSViewRepresentable {
 }
 
 enum MarkdownStyle {
+    static let hidden = NSAttributedString.Key("LumenHiddenSyntax")
     private static let patterns: [(NSRegularExpression, String)] = [
-        (#"(?m)^(#{1,6} )([^\n]+)"#, "heading"), (#"(?m)^(> )([^\n]+)"#, "quote"),
-        (#"(\*\*)([^*\n]+)(\*\*)"#, "bold"), (#"(?<!\*)(\*)([^*\n]+)(\*)(?!\*)"#, "italic"),
+        (#"(?m)^(#{1,6} )([^\n]*)"#, "heading"), (#"(?m)^(> )([^\n]*)"#, "quote"),
         (#"(\[)([^\]\n]+)(\]\([^)\n]+\))"#, "link")
     ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+        + [(WritingFormat.boldPattern, "bold")] + WritingFormat.italicPatterns.map { ($0, "italic") }
 
-    static func apply(to storage: NSTextStorage, range: NSRange, selection: NSRange, size: CGFloat, readingFace: NSFont? = nil) {
+    static func apply(to storage: NSTextStorage, range: NSRange, size: CGFloat, showMarkup: Bool = false, readingFace: NSFont? = nil) {
         let fonts = NSFontManager.shared
         for (regex, kind) in patterns {
             for match in regex.matches(in: storage.string, range: range) {
@@ -299,16 +270,22 @@ enum MarkdownStyle {
                     let heading = readingFace.map { fonts.convert(fonts.convert($0, toHaveTrait: .boldFontMask), toSize: size + CGFloat(max(0, 5 - level))) }
                         ?? NSFont.systemFont(ofSize: size + CGFloat(max(2, 12 - level * 2)), weight: .semibold)
                     storage.addAttribute(.font, value: heading, range: body)
-                case "bold": storage.addAttribute(.font, value: readingFace.map { fonts.convert($0, toHaveTrait: .boldFontMask) } ?? NSFont.boldSystemFont(ofSize: size), range: body)
-                case "italic": storage.addAttribute(.font, value: fonts.convert(readingFace ?? .systemFont(ofSize: size), toHaveTrait: .italicFontMask), range: body)
-                case "quote": storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: body)
+                case "bold", "italic":
+                    storage.enumerateAttribute(.font, in: body) { value, span, _ in
+                        let font = value as? NSFont ?? readingFace ?? .systemFont(ofSize: size)
+                        storage.addAttribute(.font, value: fonts.convert(font, toHaveTrait: kind == "bold" ? .boldFontMask : .italicFontMask), range: span)
+                    }
+                case "quote":
+                    storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: body)
+                    let style = (storage.attribute(.paragraphStyle, at: match.range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                    style.firstLineHeadIndent = size; style.headIndent = size
+                    storage.addAttribute(.paragraphStyle, value: style, range: match.range)
                 default: storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: body)
                 }
-                let active = selection.location <= NSMaxRange(match.range) && NSMaxRange(selection) >= match.range.location
                 for index in [1, 3] where index < match.numberOfRanges {
                     let mark = match.range(at: index)
-                    storage.addAttribute(.foregroundColor, value: active ? NSColor.secondaryLabelColor : NSColor.clear, range: mark)
-                    if !active { storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.1), range: mark) }
+                    storage.addAttribute(.foregroundColor, value: showMarkup ? NSColor.secondaryLabelColor : NSColor.clear, range: mark)
+                    if !showMarkup { storage.addAttributes([hidden: true, .font: NSFont.systemFont(ofSize: 0.1)], range: mark) }
                 }
             }
         }
@@ -317,13 +294,13 @@ enum MarkdownStyle {
             if let url = URL(string: "lumen-source://excerpt/" + id) {
                 storage.addAttributes([.link: url, .foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: size * 0.78)], range: match.range)
             }
-            if !(match.range.location...NSMaxRange(match.range)).contains(selection.location) {
+            if !showMarkup {
                 let number = match.range(at: 1)
                 let label = number.location == NSNotFound ? NSRange(location: match.range.location + 2, length: 3) : number
                 let prefix = NSRange(location: match.range.location, length: label.location - match.range.location)
                 let suffix = NSRange(location: NSMaxRange(label), length: NSMaxRange(match.range) - NSMaxRange(label))
                 for part in [prefix, suffix] {
-                    storage.addAttributes([.foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.1), .underlineStyle: 0], range: part)
+                    storage.addAttributes([hidden: true, .foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.1), .underlineStyle: 0], range: part)
                 }
                 storage.addAttributes([.baselineOffset: size * 0.28, .font: NSFont.systemFont(ofSize: size * 0.68, weight: .medium)], range: label)
             }

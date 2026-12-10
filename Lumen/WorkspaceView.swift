@@ -20,6 +20,7 @@ struct WorkspaceView: View {
     @SceneStorage("manuscriptBookmark") private var bookmark: Data?
     @State private var visibility = NavigationSplitViewVisibility.all
     @State private var savedVisibility = NavigationSplitViewVisibility.all
+    @AppStorage("showMarkdown") private var showMarkup = false
     @AppStorage("writingSize") private var size = 19.0
     @AppStorage("writingColumns") private var columns = 68.0
     @State private var restored = false
@@ -105,6 +106,9 @@ struct WorkspaceView: View {
         }
         .toolbar {
             if !model.focus {
+                Menu("Format", systemImage: "textformat") {
+                    WritingFormatItems(model: model, requireEditorFocus: false)
+                }.help("Format the selected text or paragraph")
                 Menu("Comments", systemImage: "text.bubble") {
                     Button("Add Comment to Selection…") { model.addDraftComment() }
                         .disabled(!model.hasPassageSelection || !model.editable)
@@ -115,7 +119,7 @@ struct WorkspaceView: View {
                             }
                         }
                     }
-                    let others = model.revisionNotes.filter { $0.anchor.sheetID != model.selected }
+                    let others = model.revisionNotes.filter { (model.commentLocations[$0.id] ?? $0.anchor.sheetID) != model.selected }
                     if !others.isEmpty {
                         Menu("Other Sheets") {
                             ForEach(others) { note in
@@ -161,8 +165,9 @@ struct WorkspaceView: View {
                     Divider()
                 }
                 ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
-                                 size: size, columns: columns, editable: model.editable, handle: model.editor,
-                                 sheet: sheet, comments: model.sheetComments, addComment: model.addDraftComment,
+                                 size: size, columns: columns, showMarkup: showMarkup, editable: model.editable, handle: model.editor,
+                                 sheet: sheet, comments: model.sheetComments.filter { $0.anchor.backingID == sheet.file || model.commentLocations[$0.id] == sheet.id },
+                                 addComment: model.addDraftComment,
                                  showComment: model.showDraftComment, openSource: model.revealSource,
                                  change: model.edit, selection: model.draftSelectionChanged)
                 if !model.focus {

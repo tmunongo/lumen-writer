@@ -34,8 +34,8 @@ struct ReadingView: View {
                     }.fixedSize().disabled(composing != nil)
                     Toggle("Sources", isOn: paneBinding(.sources)).toggleStyle(.button)
                         .help("Review cited and uncited sources by chapter")
-                    Toggle("Notes (\(model.revisionNotes.count))", isOn: paneBinding(.notes)).toggleStyle(.button)
-                        .help("Show revision notes")
+                    Toggle("Comments (\(model.revisionNotes.count))", isOn: paneBinding(.notes)).toggleStyle(.button)
+                        .help("Show passage comments")
                 }
                 Button("Done") { dismiss() }.disabled(composing != nil)
                     .keyboardShortcut(.cancelAction)
@@ -65,12 +65,12 @@ struct ReadingView: View {
                 if let anchor = composing {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(anchor.displayQuote).lineLimit(2).font(.callout).foregroundStyle(.secondary)
-                        TextField("What needs to change?", text: $comment, axis: .vertical)
-                            .lineLimit(1...4).focused($typingNote).accessibilityLabel("Revision note")
+                        TextField("Your comment", text: $comment, axis: .vertical)
+                            .lineLimit(1...4).focused($typingNote).accessibilityLabel("Passage comment")
                         HStack {
                             Spacer()
                             Button("Cancel") { composing = nil; reader.focus() }
-                            Button("Save Note") {
+                            Button("Save Comment") {
                                 do {
                                     guard let chapter = copy.sections.first(where: { $0.sheet.id == anchor.sheetID })?.chapter else { return }
                                     try model.markPassage(anchor, comment: comment, chapter: chapter.title)
@@ -82,9 +82,9 @@ struct ReadingView: View {
                     }.padding(14)
                 } else {
                     HStack {
-                        Text("Select a passage to leave a revision note.").font(.callout).foregroundStyle(.secondary)
+                        Text("Select a passage to add a comment.").font(.callout).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Mark Passage…") {
+                        Button("Add Comment…") {
                             composing = copy.anchor(for: selection)
                             comment = ""
                             typingNote = true
@@ -129,8 +129,8 @@ struct ReadingView: View {
         ScrollViewReader { proxy in
             ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Revision notes").font(.headline)
-                if model.revisionNotes.isEmpty { Text("No open notes.").foregroundStyle(.secondary) }
+                Text("Comments").font(.headline)
+                if model.revisionNotes.isEmpty { Text("No open comments.").foregroundStyle(.secondary) }
                 ForEach(model.revisionNotes) { note in
                     VStack(alignment: .leading, spacing: 6) {
                         let chapter = model.book?.chapters.first { $0.sheets.contains { $0.id == note.anchor.sheetID } }
@@ -141,7 +141,7 @@ struct ReadingView: View {
                             Button("Revise in Draft") { do { try model.jumpToNote(note) } catch { notice = error.localizedDescription } }
                             Menu {
                                 Button("Mark Resolved") { do { try model.resolveNote(note.id) } catch { notice = error.localizedDescription } }
-                            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Revision note actions")
+                            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Comment actions")
                         }.controlSize(.small).disabled(composing != nil)
                     }
                     .padding(.leading, 7)
@@ -313,7 +313,7 @@ private struct ReadingPaper: NSViewRepresentable {
                 .paragraphStyle: paragraph, .foregroundColor: NSColor.labelColor
             ]))
             for part in copy.sections where part.bodyRange.length > 0 {
-                MarkdownStyle.apply(to: storage, range: part.bodyRange, selection: NSRange(location: NSNotFound, length: 0), size: 17, readingFace: face)
+                MarkdownStyle.apply(to: storage, range: part.bodyRange, size: 17, readingFace: face)
             }
             for heading in copy.headings {
                 if heading.level == 0 {

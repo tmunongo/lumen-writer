@@ -12,7 +12,7 @@ struct SearchHit: Identifiable {
 final class Workspace: ObservableObject {
     static let windows = NSHashTable<Workspace>.weakObjects()
     let editor = EditorHandle()
-    @Published var book: Manuscript?
+    @Published var book: Manuscript? { didSet { indexMovedComments() } }
     @Published var selected: UUID?
     @Published var text = ""
     @Published var editable = false
@@ -24,7 +24,9 @@ final class Workspace: ObservableObject {
     @Published var inspector = false
     @Published var revising = false
     @Published var reading = false
-    @Published var revisionNotes: [RevisionNote] = []
+    @Published var revisionNotes: [RevisionNote] = [] { didSet { indexMovedComments() } }
+    @Published var commentLocations: [UUID: UUID] = [:]
+    var commentIndexTask: Task<Void, Never>?
     @Published var editingNote: RevisionNote?
     @Published var commentForm: DraftComment?
     @Published var hasPassageSelection = false
@@ -105,7 +107,7 @@ final class Workspace: ObservableObject {
             refreshTask?.cancel(); changedFiles.removeAll()
             scope?.stopAccessingSecurityScopedResource()
             scope = access ? url : nil
-            reading = false; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
+            reading = false; commentLocations = [:]; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
             files = disk
             book = loaded
             manifestBytes = bytes

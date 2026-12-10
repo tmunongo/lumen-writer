@@ -48,12 +48,17 @@ enum ReadThroughChecks {
         try model.flush()
         try model.jumpToNote(note)
         try ManuscriptChecks.expect(model.caret == (model.text as NSString).range(of: quote, options: .backwards), "Context distinguishes repeated sentences after insertions")
+        let recolored = model.text.replacingOccurrences(of: "At dusk: The tide changes.", with: "At dusk: The **tide** changes.")
+        model.edit(recolored)
+        try model.jumpToNote(note)
+        try ManuscriptChecks.expect((model.text as NSString).substring(with: model.caret) == "The **tide** changes.", "Formatting inside a commented passage keeps it attached to the same occurrence")
+        model.edit("Earlier observations.\n" + prose)
         let cut = (model.text as NSString).range(of: "At dusk:").location
         model.caret = NSRange(location: cut, length: 0)
         try model.split(title: "Dusk")
         // The first sheet still contains the same words, but the note belongs to the second.
         try model.jumpToNote(note)
-        try ManuscriptChecks.expect(model.sheet?.title == "Dusk", "Splitting a sheet preserves the actual annotated occurrence")
+        try ManuscriptChecks.expect(model.sheet?.title == "Dusk" && model.sheetComments == [note], "Splitting a sheet preserves the actual annotated occurrence")
         model.edit("New wording replaces the marked passage.")
         try model.flush()
         try ManuscriptChecks.expect(files.readRevisionNotes().0 == [note], "Editing prose preserves the saved note and quote")
@@ -61,6 +66,17 @@ enum ReadThroughChecks {
             try model.jumpToNote(note)
             throw CheckFailure("An unrelated occurrence must not receive a deleted passage’s note")
         } catch is CheckInput { }
+        model.editComment(note)
+        let stale = try require(model.commentForm, "Missing editor for the unlocated comment")
+        _ = try files.updateRevisionNotes { $0[0].comment = "Updated on the other Mac." }
+        try model.refresh([files.revisionFile])
+        try ManuscriptChecks.expect(model.revisionNotes.first?.comment == "Updated on the other Mac.", "Draft receives external comments while read-through is closed")
+        do {
+            try model.saveComment(stale, text: "An older edit")
+            throw CheckFailure("A stale comment edit overwrote a newer one")
+        } catch is CheckInput { }
+        try ManuscriptChecks.expect(try files.readRevisionNotes().0.first?.comment == "Updated on the other Mac." && model.commentForm != nil, "An edit conflict keeps both the saved comment and open composer")
+        model.commentForm = nil
         try model.resolveNote(note.id)
         try ManuscriptChecks.expect(files.readRevisionNotes().0.isEmpty, "Resolving a note persists")
 
