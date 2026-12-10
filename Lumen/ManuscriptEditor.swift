@@ -1,0 +1,192 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class EditorHandle: ObservableObject {
+    weak var view: NSTextView?
+
+    func focus() { view?.window?.makeFirstResponder(view) }
+
+    func select(_ range: NSRange) {
+        guard let view, NSMaxRange(range) <= (view.string as NSString).length else { return }
+        focus()
+        view.setSelectedRange(range)
+        view.scrollRangeToVisible(range)
+    }
+
+    func insert(_ value: String) {
+        guard let view else { return }
+        focus()
+        view.insertText(value, replacementRange: view.selectedRange())
+    }
+}
+
+private final class WritingTextView: NSTextView {
+    var columnWidth: CGFloat = 650 { didSet { updateInsets() } }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateInsets()
+    }
+
+    private func updateInsets() {
+        let inset = NSSize(width: max(24, (bounds.width - columnWidth) / 2), height: 38)
+        if textContainerInset != inset { textContainerInset = inset }
+    }
+}
+
+struct ManuscriptEditor: NSViewRepresentable {
+    let identity: String
+    let text: String
+    let position: NSRange
+    let size: CGFloat
+    let columns: Double
+    let editable: Bool
+    let handle: EditorHandle
+    let change: (String) -> Void
+    let selection: (NSRange) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        let editor = WritingTextView(usingTextLayoutManager: true)
+        editor.identifier = NSUserInterfaceItemIdentifier("manuscript")
+        editor.setAccessibilityLabel("Manuscript text")
+        editor.isRichText = false
+        editor.isAutomaticTextReplacementEnabled = true
+        editor.allowsUndo = true
+        editor.usesFindBar = true
+        editor.drawsBackground = false
+        editor.isVerticallyResizable = true
+        editor.isHorizontallyResizable = false
+        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.autoresizingMask = [.width]
+        editor.textContainer?.widthTracksTextView = true
+        editor.delegate = context.coordinator
+        scroll.documentView = editor
+        handle.view = editor
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let editor = scroll.documentView as? WritingTextView else { return }
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.updating = true
+        defer { coordinator.updating = false }
+        editor.isEditable = editable
+        editor.columnWidth = CGFloat(columns) * size * 0.51
+        let newDocument = coordinator.document != identity
+        let newSize = coordinator.size != size
+        coordinator.size = size
+        if newDocument || (!editor.hasMarkedText() && editor.string != text) {
+            let oldSelection = newDocument ? position : editor.selectedRange()
+            editor.breakUndoCoalescing()
+            editor.string = text
+            editor.undoManager?.removeAllActions(withTarget: editor)
+            // Each document has independent undo history, including after an external reload.
+            coordinator.undo.removeAllActions()
+            coordinator.document = identity
+            let length = (text as NSString).length
+            let start = min(oldSelection.location, length)
+            let range = NSRange(location: start, length: min(oldSelection.length, length - start))
+            editor.setSelectedRange(range)
+            coordinator.styleAll(editor)
+            editor.scrollRangeToVisible(range)
+            if newDocument {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor else { return }
+                    editor.window?.makeFirstResponder(editor)
+                }
+            }
+        } else if newSize { coordinator.styleAll(editor) }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ManuscriptEditor
+        var document = ""
+        var size: CGFloat = 18
+        var updating = false
+        let undo = UndoManager()
+
+        init(_ parent: ManuscriptEditor) { self.parent = parent }
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        func textDidChange(_ notification: Notification) {
+            guard !updating, let editor = notification.object as? NSTextView else { return }
+            parent.change(editor.string)
+            guard !editor.hasMarkedText() else { return }
+            restyle(editor, ranges: [editor.selectedRange()])
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !updating, let editor = notification.object as? NSTextView else { return }
+            let selected = editor.selectedRange()
+            parent.selection(selected)
+            guard !editor.hasMarkedText() else { return }
+            let previous = (notification.userInfo?["NSOldSelectedCharacterRange"] as? NSValue)?.rangeValue
+            restyle(editor, ranges: [previous, selected].compactMap { $0 })
+        }
+
+        func styleAll(_ editor: NSTextView) {
+            restyle(editor, ranges: [NSRange(location: 0, length: (editor.string as NSString).length)])
+        }
+
+        private func restyle(_ editor: NSTextView, ranges: [NSRange]) {
+            guard let storage = editor.textStorage, !editor.hasMarkedText() else { return }
+            let string = storage.string as NSString
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = size * 0.32
+            let base: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor,
+                .paragraphStyle: paragraph
+            ]
+            let selected = editor.selectedRange()
+            storage.beginEditing()
+            for candidate in ranges where candidate.location <= string.length {
+                let valid = NSRange(location: candidate.location, length: min(candidate.length, string.length - candidate.location))
+                let range = string.paragraphRange(for: valid)
+                guard range.length > 0 else { continue }
+                storage.setAttributes(base, range: range)
+                MarkdownStyle.apply(to: storage, range: range, selection: selected, size: size)
+            }
+            storage.endEditing()
+            editor.typingAttributes = base
+        }
+    }
+}
+
+enum MarkdownStyle {
+    private static let patterns: [(NSRegularExpression, String)] = [
+        (#"(?m)^(#{1,6} )([^\n]+)"#, "heading"), (#"(?m)^(> )([^\n]+)"#, "quote"),
+        (#"(\*\*)([^*\n]+)(\*\*)"#, "bold"), (#"(?<!\*)(\*)([^*\n]+)(\*)(?!\*)"#, "italic"),
+        (#"(\[)([^\]\n]+)(\]\([^)\n]+\))"#, "link")
+    ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+
+    static func apply(to storage: NSTextStorage, range: NSRange, selection: NSRange, size: CGFloat) {
+        for (regex, kind) in patterns {
+            for match in regex.matches(in: storage.string, range: range) {
+                let body = match.range(at: 2)
+                switch kind {
+                case "heading":
+                    let level = match.range(at: 1).length - 1
+                    storage.addAttribute(.font, value: NSFont.systemFont(ofSize: size + CGFloat(max(2, 12 - level * 2)), weight: .semibold), range: body)
+                case "bold": storage.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: size), range: body)
+                case "italic": storage.addAttribute(.font, value: NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask), range: body)
+                case "quote": storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: body)
+                default: storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: body)
+                }
+                let active = selection.location <= NSMaxRange(match.range) && NSMaxRange(selection) >= match.range.location
+                for index in [1, 3] where index < match.numberOfRanges {
+                    let mark = match.range(at: index)
+                    storage.addAttribute(.foregroundColor, value: active ? NSColor.secondaryLabelColor : NSColor.clear, range: mark)
+                    if !active { storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.1), range: mark) }
+                }
+            }
+        }
+    }
+}
