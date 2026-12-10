@@ -2,8 +2,14 @@ import Foundation
 
 @main
 struct CheckMain {
-    @MainActor static func main() throws {
-        try ManuscriptChecks.run()
-        print("Manuscript checks passed")
+    @MainActor static func main() {
+        do {
+            try ManuscriptChecks.run()
+            try NativeEditorChecks.run()
+            print("Manuscript checks passed")
+        } catch {
+            FileHandle.standardError.write(Data("Check failed: \(error)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
     }
 }

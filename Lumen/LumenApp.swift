@@ -53,11 +53,17 @@ struct ManuscriptCommands: Commands {
             Button("Import Markdown…") { model?.importDrafts() }.disabled(model?.book == nil)
         }
         CommandMenu("Manuscript") {
+            Button("New Chapter…") { model?.naming = .chapter }.keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(model?.book == nil)
+            Button("New Sheet…") { model?.naming = .sheet }.disabled(model?.book == nil)
+            Button("Split at Caret…") { model?.naming = .split }.keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(model?.editable != true)
+            Divider()
             Button("Focus Writing") { model?.toggleFocus() }.keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Chapter Research") {
-                if model?.focus == true { model?.toggleFocus() }
-                model?.inspector.toggle()
+                model?.showInspector(revision: false)
             }.keyboardShortcut("r", modifiers: [.command, .option])
+            Button("Revise Sheet") { model?.showInspector(revision: true) }.keyboardShortcut("e", modifiers: [.command, .option])
             Button("Show Source at Caret") {
                 if let model, let id = Source.id(at: model.caret.location, in: model.text) { model.revealSource(id) }
             }
@@ -65,6 +71,8 @@ struct ManuscriptCommands: Commands {
             Button("Reload from Disk") { model?.attempt { try model?.flush(); try model?.refresh() } }
             Button("Open Recovery Folder") { model?.openRecovery() }
             Divider()
+            Button("Move Chapter Up") { if let model, let id = model.chapter?.id { model.attempt { try model.reorder(id, by: -1) } } }
+            Button("Move Chapter Down") { if let model, let id = model.chapter?.id { model.attempt { try model.reorder(id, by: 1) } } }
             Button("Move Sheet Up") { move(-1) }.keyboardShortcut(.upArrow, modifiers: [.control, .command])
             Button("Move Sheet Down") { move(1) }.keyboardShortcut(.downArrow, modifiers: [.control, .command])
         }

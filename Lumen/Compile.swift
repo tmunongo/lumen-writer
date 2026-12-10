@@ -22,7 +22,7 @@ struct CompiledManuscript {
                 for match in Source.markerPattern.matches(in: raw as String, range: NSRange(location: 0, length: raw.length)) {
                     let prefix = raw.substring(with: NSRange(location: start, length: match.range.location - start))
                     markdown += prefix; reading += prefix
-                    guard let id = UUID(uuidString: raw.substring(with: match.range(at: 1))),
+                    guard let id = UUID(uuidString: raw.substring(with: match.range(at: 2))),
                           let source = book.sources?.first(where: { $0.id == id }) else {
                         throw CheckInput("A source note in “\(sheet.title)” has no matching source. Restore the source or remove the note before exporting.")
                     }

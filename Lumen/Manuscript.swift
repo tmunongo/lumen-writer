@@ -4,6 +4,24 @@ struct Sheet: Codable, Identifiable, Hashable {
     var id = UUID()
     var title: String
     var file = UUID()
+    var fileLabel: String?
+
+    init(title: String, fileLabel: String? = nil) {
+        self.title = title
+        self.fileLabel = fileLabel ?? title
+    }
+
+    var filename: String {
+        guard let fileLabel else { return file.uuidString + ".md" }
+        // Limit UTF-8 bytes as well as characters so Finder accepts multibyte titles.
+        let words = fileLabel.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        var name = ""
+        for character in words.joined(separator: " ") {
+            guard name.utf8.count + String(character).utf8.count <= 96 else { break }
+            name.append(character)
+        }
+        return (name.isEmpty ? "Sheet" : name) + " - " + file.uuidString + ".md"
+    }
 }
 
 struct Chapter: Codable, Identifiable, Hashable {
@@ -38,28 +56,30 @@ struct ProjectFiles {
     let root: URL
     var recoveryRoot = Self.recoveryFolder
     var manifest: URL { root.appending(path: "Manuscript.json") }
-    func sheet(_ item: Sheet) -> URL { root.appending(path: "Sheets/\(item.file.uuidString).md") }
+    func sheet(_ item: Sheet) -> URL { root.appending(path: "Sheets/\(item.filename)") }
     func note(_ chapter: UUID) -> URL { root.appending(path: "Notes/\(chapter.uuidString).md") }
 
-    func read(_ url: URL) throws -> Data? {
-        if let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
-           values.ubiquitousItemDownloadingStatus == .notDownloaded {
+    private func requestDownloadIfNeeded(_ url: URL) throws {
+        let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        if status?.ubiquitousItemDownloadingStatus == .notDownloaded {
             try FileManager.default.startDownloadingUbiquitousItem(at: url)
             throw ManuscriptError.unavailable
         }
+    }
+
+    func read(_ url: URL) throws -> Data? {
+        try requestDownloadIfNeeded(url)
         return try coordinated(url, writing: false) { location in
-            if let values = try? location.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
-               values.ubiquitousItemDownloadingStatus == .notDownloaded {
-                try FileManager.default.startDownloadingUbiquitousItem(at: location)
-                throw ManuscriptError.unavailable
-            }
+            try requestDownloadIfNeeded(location)
             do { return try Data(contentsOf: location) }
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return nil }
         }
     }
 
     func write(_ bytes: Data, to url: URL, replacing expected: Data?) throws {
+        try requestDownloadIfNeeded(url)
         try coordinated(url, writing: true) { location in
+            try requestDownloadIfNeeded(location)
             let old: Data?
             do { old = try Data(contentsOf: location) }
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { old = nil }
@@ -121,7 +141,7 @@ struct ProjectFiles {
         for name in ["Sheets", "Notes"] {
             try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: false)
         }
-        let first = Sheet(title: "Opening")
+        let first = Sheet(title: "Opening", fileLabel: "Chapter One")
         let chapter = Chapter(title: "Chapter One", sheets: [first])
         try write(Data(), to: sheet(first), replacing: nil)
         try save(Manuscript(title: root.lastPathComponent, chapters: [chapter]), replacing: nil)

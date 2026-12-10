@@ -15,9 +15,9 @@ enum Naming: Identifiable {
 }
 
 struct WorkspaceView: View {
-    @StateObject private var model = Workspace()
+    @StateObject private var model: Workspace
+    init(model: Workspace? = nil) { _model = StateObject(wrappedValue: model ?? Workspace()) }
     @SceneStorage("manuscriptBookmark") private var bookmark: Data?
-    @State private var naming: Naming?
     @State private var visibility = NavigationSplitViewVisibility.all
     @State private var savedVisibility = NavigationSplitViewVisibility.all
     @AppStorage("writingSize") private var size = 19.0
@@ -42,18 +42,23 @@ struct WorkspaceView: View {
             guard model.files != nil else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                let waiting = model.cloudStatus == "Waiting for download"
                 model.updateTransferStatus()
-                if !model.editable && model.cloudStatus == "Waiting for download" { model.attempt { try model.refresh() } }
+                if !model.editable && (waiting || model.cloudStatus == "Waiting for download") { model.attempt { try model.refresh() } }
             }
         }
+        .background(WindowLifetime(model: model).frame(width: 0, height: 0))
         .focusedSceneValue(\.manuscript, model)
-        .onAppear { if !restored { restored = true; model.restore(bookmark) } }
+        .onAppear { if !restored { restored = true; if model.book == nil { model.restore(bookmark) } } }
         .onChange(of: model.book?.id) { _, _ in bookmark = model.bookmark() }
         .onDisappear { model.attempt { try model.flush() }; model.rememberPosition() }
         .alert("Manuscript", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+            if model.message?.localizedCaseInsensitiveContains("recovery") == true {
+                Button("Open Recovery Folder") { model.openRecovery(); model.message = nil }
+            }
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
-        .sheet(item: $naming) { action in
+        .sheet(item: $model.naming) { action in
             NameForm(action: action) { title in
                 model.attempt {
                     switch action {
@@ -71,22 +76,19 @@ struct WorkspaceView: View {
         NavigationSplitView(columnVisibility: $visibility) {
             sidebar.navigationSplitViewColumnWidth(min: 180, ideal: 225, max: 315)
         } detail: {
-            if let sheet = model.sheet {
-                VStack(spacing: 0) {
-                    ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
-                                     size: size, columns: columns, editable: model.editable, handle: model.editor,
-                                     openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })
-                    if !model.focus {
-                        HStack {
-                            Text(model.dirty ? "Saving…" : model.cloudStatus)
-                            Spacer()
-                            Text("\(model.text.split(whereSeparator: \.isWhitespace).count) words")
-                        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
-                    }
+            HSplitView {
+                writingPane.frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .textBackgroundColor))
+                if model.inspector && !model.focus {
+                    Group {
+                        if model.revising { RevisionMargin(model: model) }
+                        else { ResearchMargin(model: model) }
+                    }.frame(minWidth: 234, idealWidth: 285, maxWidth: 305, maxHeight: .infinity)
+                        .background(Color(nsColor: .windowBackgroundColor))
                 }
             }
+            .background(Color(nsColor: .windowBackgroundColor))
         }
-        .inspector(isPresented: $model.inspector) { ResearchMargin(model: model).inspectorColumnWidth(min: 240, ideal: 300, max: 380) }
         .navigationTitle(model.book?.title ?? "Lumen")
         .navigationSubtitle(model.focus ? "" : model.chapter?.title ?? "")
         .onChange(of: model.focus) { _, flag in
@@ -94,12 +96,13 @@ struct WorkspaceView: View {
         }
         .toolbar {
             if !model.focus {
-                Button("Chapter Research", systemImage: "sidebar.right") { model.inspector.toggle() }
+                Button("Chapter Research", systemImage: "sidebar.right") { model.showInspector(revision: false) }
                     .help("Show chapter notes and sources")
                 Menu("Manuscript Actions", systemImage: "ellipsis.circle") {
-                    Button("New Chapter…") { naming = .chapter }
-                    Button("New Sheet…") { naming = .sheet }
-                    Button("Split at Caret…") { naming = .split }
+                    Button("New Chapter…") { model.naming = .chapter }
+                    Button("New Sheet…") { model.naming = .sheet }
+                    Button("Revise Sheet") { model.showInspector(revision: true) }
+                    Button("Split at Caret…") { model.naming = .split }
                     Button("Import Markdown…") { model.importDrafts() }
                     Divider()
                     Button("Increase Type Size") { size = min(34, size + 1) }
@@ -110,6 +113,23 @@ struct WorkspaceView: View {
             }
             Button(model.focus ? "Leave Focus" : "Focus", systemImage: "viewfinder") { model.toggleFocus() }
             .help(model.focus ? "Leave Focus" : "Focus on Writing")
+        }
+    }
+
+    @ViewBuilder private var writingPane: some View {
+        if let sheet = model.sheet {
+            VStack(spacing: 0) {
+                ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
+                                 size: size, columns: columns, editable: model.editable, handle: model.editor,
+                                 openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })
+                if !model.focus {
+                    HStack {
+                        Text(model.dirty ? "Saving…" : model.cloudStatus)
+                        Spacer()
+                        Text("\(model.wordCount) words")
+                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
+                }
+            }
         }
     }
 
@@ -124,12 +144,12 @@ struct WorkspaceView: View {
                         SidebarRow(title: chapter.title, isChapter: true, active: model.chapter?.id == chapter.id && chapter.sheets.count == 1) {
                             model.select(chapter.sheets[0].id)
                         }
-                        .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, naming: $naming))
+                        .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, naming: $model.naming))
                         if chapter.sheets.count > 1 {
                             ForEach(chapter.sheets) { item in
                                 SidebarRow(title: item.title, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
                                 .padding(.leading, 12)
-                                .modifier(RowActions(model: model, id: item.id, title: item.title, naming: $naming))
+                                .modifier(RowActions(model: model, id: item.id, title: item.title, naming: $model.naming))
                             }
                         }
                     }
@@ -149,7 +169,7 @@ struct WorkspaceView: View {
                 }
             }.listStyle(.sidebar)
             HStack {
-                Button("Add Chapter", systemImage: "plus") { naming = .chapter }
+                Button("Add Chapter", systemImage: "plus") { model.naming = .chapter }
                 Spacer()
             }.buttonStyle(.borderless).padding(12)
         }
@@ -157,14 +177,21 @@ struct WorkspaceView: View {
 }
 
 private struct SidebarRow: View {
+    @Environment(\.colorScheme) private var appearance
     let title: String
     let isChapter: Bool
     let active: Bool
     let perform: () -> Void
     var body: some View {
         Button(action: perform) {
-            Label(title, systemImage: isChapter ? "book.closed" : "doc.text")
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: isChapter ? "book.closed" : "doc.text")
+                    .foregroundStyle(active ? (appearance == .dark ? Color.white : Color.black) : Color.secondary)
+            }
                 .fontWeight(isChapter ? .medium : .regular)
+                .foregroundStyle(active && appearance == .dark ? Color.white : Color.primary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 6)
                 .background(active ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())

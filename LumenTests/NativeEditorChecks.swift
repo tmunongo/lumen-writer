@@ -1,0 +1,116 @@
+import AppKit
+import SwiftUI
+#if !LUMEN_CHECK
+@testable import Lumen
+#endif
+
+enum NativeEditorChecks {
+    @MainActor static func run() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: "The Working Coast " + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = Workspace()
+        try model.openProject(root, create: true, recordRecent: false)
+        try model.rename(model.chapter!.id, title: "Along the seawall")
+        var source = Source()
+        source.title = "Harbour field notebook"; source.author = "A. Bell"; source.locator = "p. 18"
+        source.excerpt = "We read the tide by the stain it leaves on the stone."
+        try model.keep(source, takeaway: "Use this observation when describing how the harbour measures time.")
+        let prose = "## The mark on the wall\n\nAt low tide the old harbour shows its foundations. The stones below the waterline are pale, almost silver, and the joints between them hold small pockets of clear water.\n\nThe notebook describes a line on the quay" + source.marker(number: 1) + ". It is easy to miss on a first walk. Once you have seen it, the shape of the harbour changes.\n\nI came back the next morning with a ruler and a different question."
+        model.edit(prose)
+        try model.flush()
+        model.inspector = true
+        let controller = NSHostingController(rootView: WorkspaceView(model: model))
+        let window = NSWindow(contentViewController: controller)
+        window.setContentSize(NSSize(width: 1120, height: 700))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        spin(0.6)
+        guard let editor = model.editor.view else { throw CheckFailure("SwiftUI did not mount the native editor") }
+        try ManuscriptChecks.expect(editor.textLayoutManager != nil && editor.string == prose, "TextKit 2 editor mounts the saved sheet")
+        model.search = "foundations"
+        model.runSearch()
+        let deadline = Date().addingTimeInterval(4)
+        while model.hits.isEmpty && Date() < deadline { spin(0.05) }
+        try ManuscriptChecks.expect(model.hits.first?.id == model.selected && model.hits.first?.range != nil, "Search locates text in active sheet (query=\(model.search), hits=\(model.hits.count), searching=\(model.searching))")
+        model.search = ""
+        model.runSearch()
+        let marker = source.marker(number: 1)
+        let citation = (prose as NSString).range(of: marker)
+        try ManuscriptChecks.expect(Source.id(at: citation.location + 2, in: prose) == source.id, "Numbered marker links to source")
+        model.editor.select(NSRange(location: citation.location + 2, length: 0))
+        model.revealSource(source.id)
+        try ManuscriptChecks.expect(model.highlightedSource == source.id && model.inspector, "Citation reveals the exact excerpt")
+        model.returnToWriting()
+        try ManuscriptChecks.expect(editor.selectedRange().location == citation.location + 2, "Source lookup returns to citation")
+        model.showInspector(revision: false)
+        try ManuscriptChecks.expect(editor.accessibilityLabel() == "Manuscript text", "Writing area has an accessibility label")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        model.editor.select(NSRange(location: 0, length: 2))
+        board.clearContents()
+        try ManuscriptChecks.expect(board.setString("test", forType: .string), "Private test pasteboard is writable")
+        let wrote = editor.writeSelection(to: board, types: [.string])
+        let copied = board.string(forType: .string)
+        try ManuscriptChecks.expect(wrote && copied == "##", "Native copy retains Markdown: wrote=\(wrote) copied=\(copied.debugDescription), range=\(editor.selectedRange()), current=\(editor === model.editor.view), prefix=\(editor.string.prefix(10))")
+        board.clearContents()
+        board.setString("Pasted text", forType: .string)
+        try ManuscriptChecks.expect(editor.readSelection(from: board, type: .string), "Native plain-text paste")
+        try ManuscriptChecks.expect(model.text.hasPrefix("Pasted text"), "Paste reaches autosave model")
+        model.edit(prose); spin(0.12)
+        model.editor.select(NSRange(location: 0, length: 0))
+        editor.insertText("Draft: ", replacementRange: editor.selectedRange())
+        try ManuscriptChecks.expect(model.text.hasPrefix("Draft: "), "Native typing reaches the manuscript")
+        editor.breakUndoCoalescing()
+        let undo = editor.undoManager
+        undo?.undo()
+        spin(0.08)
+        try ManuscriptChecks.expect(model.text == prose, "One native undo restores the original prose")
+        undo?.redo()
+        try ManuscriptChecks.expect(model.text.hasPrefix("Draft: "), "Redo updates the manuscript")
+        undo?.undo()
+        model.editor.select(NSRange(location: 3, length: 0))
+        editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("日本", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try ManuscriptChecks.expect(model.text.contains("日本") && !editor.hasMarkedText(), "Marked input commits intact")
+        model.edit(prose); spin(0.12)
+        model.editor.select(NSRange(location: 28, length: 0))
+        model.toggleFocus(); spin(0.15)
+        try ManuscriptChecks.expect(model.focus && model.editor.view?.selectedRange().location == 28, "Focus preserves insertion point")
+        model.toggleFocus(); spin(0.15)
+        try ManuscriptChecks.expect(model.inspector && model.editor.view?.selectedRange().location == 28, "Focus restores research and caret (inspector=\(model.inspector), previous=\(model.lastInspector), caret=\(model.editor.view?.selectedRange().location ?? -1))")
+        try capture(window, name: "workspace-light")
+        window.appearance = NSAppearance(named: .darkAqua); spin(0.1)
+        try capture(window, name: "workspace-dark")
+        model.toggleFocus(); window.setContentSize(NSSize(width: 740, height: 540)); spin(0.12)
+        try capture(window, name: "focus-narrow")
+
+        let long = Array(repeating: "The tide rose at noon.", count: 5_000).joined(separator: "\n")
+        model.edit(long); spin(0.35)
+        guard let active = model.editor.view else { throw CheckFailure("Long chapter lost its editor") }
+        let length = (long as NSString).length
+        model.editor.select(NSRange(location: length, length: 0))
+        let start = Date()
+        active.insertText(" End.", replacementRange: active.selectedRange())
+        let elapsed = Date().timeIntervalSince(start)
+        try ManuscriptChecks.expect(model.text.hasSuffix(" End."), "Editing a 25,000-word chapter")
+        print("Native insert into 25,000 words: \(Int(elapsed * 1000)) ms")
+        try model.flush()
+    }
+
+    @MainActor private static func spin(_ seconds: TimeInterval) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    @MainActor private static func capture(_ window: NSWindow, name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["LUMEN_SCREENSHOTS"], let view = window.contentView else { return }
+        window.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CheckFailure("Cannot render test window") }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let directory = URL(fileURLWithPath: folder)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CheckFailure("Cannot encode test window") }
+        try png.write(to: directory.appending(path: name + ".png"))
+    }
+}

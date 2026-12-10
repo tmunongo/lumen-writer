@@ -17,10 +17,14 @@ final class Workspace: ObservableObject {
     @Published var text = ""
     @Published var editable = false
     @Published var message: String?
+    @Published var naming: Naming?
     @Published var focus = false
     @Published var highlightedSource: UUID?
     var returnRange: NSRange?
     @Published var inspector = false
+    @Published var revising = false
+    @Published var wordCount = 0
+    var countTask: Task<Void, Never>?
     @Published var search = ""
     @Published var hits: [SearchHit] = []
     @Published var searching = false
@@ -28,7 +32,7 @@ final class Workspace: ObservableObject {
     var files: ProjectFiles?
     var manifestBytes: Data?
     var baseline = ""
-    var dirty = false
+    @Published var dirty = false
     var caret = NSRange(location: 0, length: 0)
     var saveTask: Task<Void, Never>?
     var searchTask: Task<Void, Never>?
@@ -40,7 +44,6 @@ final class Workspace: ObservableObject {
     var lastInspector = false
     var chapter: Chapter? { book?.chapters.first { chapter in chapter.sheets.contains { $0.id == selected } } }
     var sheet: Sheet? { chapter?.sheets.first { $0.id == selected } }
-    var failedRecovery = false
 
     let recoveryRoot: URL
     init(recoveryRoot: URL = ProjectFiles.recoveryFolder) {
@@ -142,13 +145,33 @@ final class Workspace: ObservableObject {
             editable = false
             message = error.localizedDescription
         }
+        if monitor != nil { queueRefresh(files.sheet(target)) }
         didSelect()
         updateTransferStatus()
+    }
+
+    func countWords() {
+        countTask?.cancel()
+        let input = text
+        countTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            let count = await Task.detached(priority: .utility) { input.split(whereSeparator: \.isWhitespace).count }.value
+            if !Task.isCancelled { self?.wordCount = count }
+        }
+    }
+
+    func showInspector(revision: Bool) {
+        let wasOpen = inspector && revising == revision
+        if focus { toggleFocus() }
+        if revision { returnRange = nil }
+        revising = revision
+        inspector = !wasOpen
     }
 
     func edit(_ value: String) {
         guard editable else { return }
         text = value
+        countWords()
         dirty = value != baseline
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -163,15 +186,13 @@ final class Workspace: ObservableObject {
             try files.write(Data(text.utf8), to: files.sheet(sheet), replacing: Data(baseline.utf8))
             baseline = text
             dirty = false
-            failedRecovery = false
         } catch {
             // A conflict already stored the local text before returning.
             if case ManuscriptError.changed = error {
                 dirty = false
                 editable = false
             } else {
-                do { try files.recover(Data(text.utf8), named: files.sheet(sheet).lastPathComponent) }
-                catch { failedRecovery = true; throw error }
+                try files.recover(Data(text.utf8), named: files.sheet(sheet).lastPathComponent)
             }
             throw error
         }
@@ -186,7 +207,7 @@ final class Workspace: ObservableObject {
     }
 
     func add(chapter newChapter: Bool, title: String) throws {
-        let item = Sheet(title: newChapter ? "Opening" : title)
+        let item = Sheet(title: newChapter ? "Opening" : title, fileLabel: title)
         guard let chapter else { return }
         try changeBook { book, disk in
             try disk.write(Data(), to: disk.sheet(item), replacing: nil)
@@ -275,27 +296,31 @@ final class Workspace: ObservableObject {
         let open = NSOpenPanel()
         open.allowsMultipleSelection = true
         open.allowedContentTypes = [.plainText, .init(filenameExtension: "md")!]
-        guard open.runModal() == .OK, let chapter else { return }
-        attempt {
-            var drafts: [(Sheet, Data)] = []
-            for url in open.urls {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let text = try String(contentsOf: url, encoding: .utf8)
-                drafts.append((Sheet(title: url.deletingPathExtension().lastPathComponent), Data(text.utf8)))
-            }
-            try changeBook { book, files in
-                guard let c = book.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
-                for (sheet, bytes) in drafts { try files.write(bytes, to: files.sheet(sheet), replacing: nil); book.chapters[c].sheets.append(sheet) }
-            }
-            if let first = drafts.first { select(first.0.id) }
+        guard open.runModal() == .OK else { return }
+        attempt { try importDrafts(from: open.urls) }
+    }
+
+    func importDrafts(from urls: [URL]) throws {
+        guard let chapter else { return }
+        let drafts: [(Sheet, Data)] = try urls.map { url in
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            return (Sheet(title: url.deletingPathExtension().lastPathComponent), Data(text.utf8))
         }
+        try changeBook { book, files in
+            guard let c = book.chapters.firstIndex(where: { $0.id == chapter.id }) else { return }
+            for (sheet, bytes) in drafts {
+                try files.write(bytes, to: files.sheet(sheet), replacing: nil)
+                book.chapters[c].sheets.append(sheet)
+            }
+        }
+        if let first = drafts.first { select(first.0.id) }
     }
 
     func runSearch() {
         searchTask?.cancel()
-        hits = []
-        guard let files, let book, !search.isEmpty else { searching = false; return }
+        guard let files, let book, !search.isEmpty else { hits = []; searching = false; return }
         let needle = search, active = selected, currentText = text
         searching = true
         searchTask = Task {
@@ -327,7 +352,7 @@ final class Workspace: ObservableObject {
         editor.focus()
     }
 
-    func didSelect() { highlightedSource = nil; returnRange = nil }
+    func didSelect() { highlightedSource = nil; returnRange = nil; countWords() }
 }
 
 

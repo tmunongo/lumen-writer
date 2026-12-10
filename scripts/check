@@ -2,5 +2,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/ModuleCache
-swiftc -sdk "$(./scripts/sdk-path)" -target "$(uname -m)-apple-macosx15.0" -parse-as-library -D LUMEN_CHECK -module-cache-path build/ModuleCache Lumen/*.swift LumenTests/ManuscriptChecks.swift scripts/CheckMain.swift -o build/LumenChecks
+swiftc -sdk "$(./scripts/sdk-path)" -target "$(uname -m)-apple-macosx15.0" -parse-as-library -D LUMEN_CHECK -module-cache-path build/ModuleCache Lumen/*.swift LumenTests/ManuscriptChecks.swift LumenTests/NativeEditorChecks.swift scripts/CheckMain.swift -o build/LumenChecks
 build/LumenChecks

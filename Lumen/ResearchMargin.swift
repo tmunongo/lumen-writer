@@ -16,6 +16,7 @@ struct ResearchMargin: View {
     @State private var note = ""
     @State private var noteBytes: Data?
     @State private var noteAvailable = false
+    @State private var removing: Source?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -55,15 +56,19 @@ struct ResearchMargin: View {
                             Button("Add an excerpt or takeaway…") { form = .source(Source()) }.buttonStyle(.link)
                         }
                         ForEach(visibleSources) { source in
+                            let number = (model.sources.firstIndex(where: { $0.id == source.id }) ?? 0) + 1
                             VStack(alignment: .leading, spacing: 7) {
                                 if !source.excerpt.isEmpty { Text("“\(source.excerpt)”").textSelection(.enabled) }
                                 if let use = source.uses.first(where: { $0.chapter == model.chapter?.id }), !use.takeaway.isEmpty { Text(use.takeaway).foregroundStyle(.secondary).textSelection(.enabled) }
-                                Text(source.attribution).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                Text("[\(number)] \(source.attribution)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                                 HStack {
-                                    Button("Insert Source Note") { model.editor.insert(source.marker) }.disabled(!model.editable)
+                                    Button("Insert Source Note") { model.editor.insert(source.marker(number: number)) }.disabled(!model.editable)
                                     Menu {
                                         Button("Edit Source…") { form = .source(source) }
                                         if let url = source.webURL { Link("Open Original", destination: url) }
+                                        if source.uses.contains(where: { $0.chapter == model.chapter?.id }) {
+                                            Button("Remove from Chapter…") { removing = source }
+                                        }
                                     } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Source actions")
                                 }.controlSize(.small)
                             }.padding(.leading, 8)
@@ -77,6 +82,11 @@ struct ResearchMargin: View {
             }
         }
         .onChange(of: model.chapter?.id, initial: true) { _, _ in loadNote() }
+        .confirmationDialog("Remove this source and its takeaway from this chapter?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { source in
+            Button("Remove from Chapter", role: .destructive) {
+                model.attempt { try model.detachSource(source.id) }
+            }
+        } message: { _ in Text("Existing source notes in the manuscript will still work.") }
         .onChange(of: model.noteRevision) { _, _ in loadNote() }
         .sheet(item: $form) { form in
             switch form {

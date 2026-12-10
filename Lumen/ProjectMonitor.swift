@@ -48,7 +48,7 @@ extension Workspace {
         queueRefresh(nil)
     }
 
-    private func queueRefresh(_ url: URL?) {
+    func queueRefresh(_ url: URL?) {
         if let url { changedFiles.insert(url) }
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
@@ -76,13 +76,14 @@ extension Workspace {
             dirty = false
             message = "The sheet moved or changed elsewhere. Your draft is in Open Recovery Folder."
         }
-        if manifestBytes != bytes { manifestBytes = bytes; book = next }
+        let structureChanged = manifestBytes != bytes
+        if structureChanged { manifestBytes = bytes; book = next }
         if let target, let current, target.file == current.file {
             do {
                 let latest = try files.readText(target)
                 if latest != baseline && dirty { try flush() }
                 if latest != baseline || !editable {
-                    baseline = latest; text = latest; editable = true
+                    baseline = latest; text = latest; editable = true; countWords()
                 }
             } catch ManuscriptError.unavailable {
                 if !dirty { editable = false }
@@ -96,7 +97,7 @@ extension Workspace {
             select(target?.id ?? next.chapters[0].sheets[0].id)
         }
         if let chapter, changed.contains(files.note(chapter.id)) { noteRevision += 1 }
-        if !search.isEmpty { runSearch() }
+        if !search.isEmpty && (structureChanged || changed.contains(where: { $0.deletingLastPathComponent().lastPathComponent == "Sheets" })) { runSearch() }
         updateTransferStatus()
     }
 

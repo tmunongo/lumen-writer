@@ -15,6 +15,10 @@ enum ManuscriptChecks {
     }
 
     @MainActor static func run() throws {
+        let prose = "It really really was simple. " + Array(repeating: "another word", count: 19).joined(separator: " ") + "."
+        let findings = Revision.examine(prose)
+        try expect(findings.contains { $0.kind == .adverb } && findings.contains { $0.kind == .repeated } && findings.contains { $0.kind == .sentence }, "All local revision categories")
+        try expect(findings.allSatisfy { (prose as NSString).substring(with: $0.range) == $0.passage }, "Revision ranges match the text")
         let root = FileManager.default.temporaryDirectory.appending(path: "Lumen Checks \(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let recovery = FileManager.default.temporaryDirectory.appending(path: "Lumen Recovery Check " + UUID().uuidString)
@@ -44,9 +48,11 @@ enum ManuscriptChecks {
         try expect(Source.id(at: 4, in: source.marker) == source.id, "Citation returns to exact source")
         model.edit("Evidence " + source.marker + " supports this. " + source.marker + "\n" + String(repeating: "This is a reading paragraph.\n", count: 140))
         try model.flush()
+        try disk.write(Data("Private chapter notes".utf8), to: disk.note(model.chapter!.id), replacing: nil)
+        try expect(try model.chapterNote().0 == "Private chapter notes", "Chapter notes can be reopened")
         let compiled = try CompiledManuscript(book: disk.load().0, files: disk, chapterID: nil)
         try expect(compiled.markdown.contains("[^lumen-1]: A. Writer, Field Journal, p. 12"), "Portable footnote definition")
-        try expect(!compiled.markdown.contains("different reason") && !compiled.markdown.contains(source.marker), "Research stays private")
+        try expect(!compiled.markdown.contains("Private chapter notes") && !compiled.markdown.contains("different reason") && !compiled.markdown.contains(source.marker), "Research stays private")
         let document = PDFDocument(data: try compiled.pdf(title: "Manuscript"))
         try expect((document?.pageCount ?? 0) > 1 && document?.string?.contains("Source notes") == true, "PDF paginated and notes included")
         try expect(try disk.load().0.chapters.count == 2, "New chapter persisted")
@@ -62,6 +68,19 @@ enum ManuscriptChecks {
         try expect(try disk.read(activeURL) == Data("Remote draft".utf8), "Concurrent text never overwritten")
         try model.refresh()
         try expect(model.text == "Remote draft" && model.editable, "Reload current disk version")
+        let imported = root.appending(path: "Imported chapter.md")
+        let importedText = "# From Obsidian\n\nA standalone UTF-8 draft. 🖋"
+        try Data(importedText.utf8).write(to: imported)
+        try model.importDrafts(from: [imported])
+        try expect(model.text == importedText && model.sheet?.title == "Imported chapter", "Markdown import preserves contents and title")
+        try expect(try String(contentsOf: imported, encoding: .utf8) == importedText, "Import keeps the original file intact")
+        try expect(disk.sheet(model.sheet!).lastPathComponent.hasPrefix("Imported chapter - "), "Finder filenames identify imported sheets")
+        let second = FileManager.default.temporaryDirectory.appending(path: "Another Lumen Check " + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: second) }
+        model.caret = NSRange(location: 9, length: 0)
+        try model.openProject(second, create: true, recordRecent: false)
+        try model.openProject(root, recordRecent: false)
+        try expect(model.text == importedText && model.caret.location == 9, "Reopening restores sheet and caret")
         let newDisk = ProjectFiles(root: root, recoveryRoot: recovery)
         let (originalBook, oldManifest) = try newDisk.load()
         var theirs = originalBook; theirs.chapters.reverse()

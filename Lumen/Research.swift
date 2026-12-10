@@ -16,6 +16,7 @@ struct Source: Codable, Identifiable, Equatable {
     var uses: [ChapterUse] = []
 
     var marker: String { "[^src-\(id.uuidString)]" }
+    func marker(number: Int) -> String { "[^" + String(number) + "-src-" + id.uuidString + "]" }
     var attribution: String {
         [author, title, locator, url].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: ", ")
@@ -25,13 +26,13 @@ struct Source: Codable, Identifiable, Equatable {
         return link
     }
 
-    static let markerPattern = try! NSRegularExpression(pattern: #"\[\^src-([0-9a-fA-F-]{36})\]"#)
+    static let markerPattern = try! NSRegularExpression(pattern: #"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]"#)
     static func id(at offset: Int, in text: String) -> UUID? {
         let string = text as NSString
         guard offset <= string.length else { return nil }
         let range = string.lineRange(for: NSRange(location: offset, length: 0))
         for m in markerPattern.matches(in: text, range: range) where m.range.location <= offset && offset <= NSMaxRange(m.range) {
-            return UUID(uuidString: string.substring(with: m.range(at: 1)))
+            return UUID(uuidString: string.substring(with: m.range(at: 2)))
         }
         return nil
     }
@@ -63,10 +64,20 @@ extension Workspace {
         highlightedSource = source.id
     }
 
+    func detachSource(_ id: UUID) throws {
+        guard let chapter else { return }
+        try changeBook { book, _ in
+            guard let index = book.sources?.firstIndex(where: { $0.id == id }) else { return }
+            book.sources?[index].uses.removeAll { $0.chapter == chapter.id }
+        }
+        if highlightedSource == id { highlightedSource = nil }
+    }
+
     func revealSource(_ id: UUID) {
         guard sources.contains(where: { $0.id == id }) else { message = "This source record could not be found."; return }
         returnRange = editor.view?.selectedRange() ?? caret
         if focus { toggleFocus() }
+        revising = false
         highlightedSource = id
         inspector = true
     }

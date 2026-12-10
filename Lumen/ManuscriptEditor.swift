@@ -24,6 +24,14 @@ final class EditorHandle: ObservableObject {
 private final class WritingTextView: NSTextView {
     var columnWidth: CGFloat = 650 { didSet { updateInsets() } }
 
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string else { return super.writeSelection(to: board, type: type) }
+        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        guard !ranges.isEmpty else { return false }
+        let raw = string as NSString
+        return board.setString(ranges.map { raw.substring(with: $0) }.joined(separator: "\n"), forType: .string)
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateInsets()
@@ -61,12 +69,14 @@ struct ManuscriptEditor: NSViewRepresentable {
         editor.isAutomaticTextReplacementEnabled = true
         editor.allowsUndo = true
         editor.usesFindBar = true
+        editor.linkTextAttributes = [.foregroundColor: NSColor.linkColor]
         editor.drawsBackground = false
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.autoresizingMask = [.width]
         editor.textContainer?.widthTracksTextView = true
+        context.coordinator.view = editor
         editor.delegate = context.coordinator
         scroll.documentView = editor
         handle.view = editor
@@ -112,9 +122,24 @@ struct ManuscriptEditor: NSViewRepresentable {
         var document = ""
         var size: CGFloat = 18
         var updating = false
+        var pendingEdit: NSRange?
         let undo = UndoManager()
 
-        init(_ parent: ManuscriptEditor) { self.parent = parent }
+        weak var view: NSTextView?
+        init(_ parent: ManuscriptEditor) {
+            self.parent = parent
+            super.init()
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, Notification.Name.NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(historyChanged), name: name, object: undo)
+            }
+        }
+
+        @objc private func historyChanged() {
+            guard !updating, let view else { return }
+            // TextKit can complete undo without calling textDidChange. Publish before SwiftUI redraws.
+            parent.change(view.string)
+            styleAll(view)
+        }
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -124,11 +149,17 @@ struct ManuscriptEditor: NSViewRepresentable {
             return true
         }
 
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            pendingEdit = NSRange(location: affectedCharRange.location, length: replacementString?.utf16.count ?? 0)
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard !updating, let editor = notification.object as? NSTextView else { return }
             parent.change(editor.string)
             guard !editor.hasMarkedText() else { return }
-            restyle(editor, ranges: [editor.selectedRange()])
+            restyle(editor, ranges: [pendingEdit, editor.selectedRange()].compactMap { $0 })
+            pendingEdit = nil
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -197,14 +228,19 @@ enum MarkdownStyle {
             }
         }
         for match in Source.markerPattern.matches(in: storage.string, range: range) {
-            let id = (storage.string as NSString).substring(with: match.range(at: 1))
+            let id = (storage.string as NSString).substring(with: match.range(at: 2))
             if let url = URL(string: "lumen-source://excerpt/" + id) {
                 storage.addAttributes([.link: url, .foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: size * 0.78)], range: match.range)
             }
             if !(match.range.location...NSMaxRange(match.range)).contains(selection.location) {
-                // Keep the short 'src' label visible while the stable ID stays in the plain text.
-                let hidden = NSRange(location: match.range.location + 5, length: match.range.length - 6)
-                storage.addAttributes([.foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.1)], range: hidden)
+                let number = match.range(at: 1)
+                let label = number.location == NSNotFound ? NSRange(location: match.range.location + 2, length: 3) : number
+                let prefix = NSRange(location: match.range.location, length: label.location - match.range.location)
+                let suffix = NSRange(location: NSMaxRange(label), length: NSMaxRange(match.range) - NSMaxRange(label))
+                for part in [prefix, suffix] {
+                    storage.addAttributes([.foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.1), .underlineStyle: 0], range: part)
+                }
+                storage.addAttributes([.baselineOffset: size * 0.28, .font: NSFont.systemFont(ofSize: size * 0.68, weight: .medium)], range: label)
             }
         }
     }
