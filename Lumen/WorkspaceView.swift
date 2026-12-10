@@ -38,6 +38,14 @@ struct WorkspaceView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .task(id: model.files?.root) {
+            guard model.files != nil else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                model.updateTransferStatus()
+                if !model.editable && model.cloudStatus == "Waiting for download" { model.attempt { try model.refresh() } }
+            }
+        }
         .focusedSceneValue(\.manuscript, model)
         .onAppear { if !restored { restored = true; model.restore(bookmark) } }
         .onChange(of: model.book?.id) { _, _ in bookmark = model.bookmark() }
@@ -70,7 +78,7 @@ struct WorkspaceView: View {
                                      openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })
                     if !model.focus {
                         HStack {
-                            Text(model.cloudStatus)
+                            Text(model.dirty ? "Saving…" : model.cloudStatus)
                             Spacer()
                             Text("\(model.text.split(whereSeparator: \.isWhitespace).count) words")
                         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)

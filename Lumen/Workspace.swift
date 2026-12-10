@@ -34,13 +34,20 @@ final class Workspace: ObservableObject {
     var searchTask: Task<Void, Never>?
     var scope: URL?
     var monitor: ProjectMonitor?
+    var refreshTask: Task<Void, Never>?
+    var changedFiles: Set<URL> = []
+    @Published var noteRevision = 0
     var lastInspector = false
     var chapter: Chapter? { book?.chapters.first { chapter in chapter.sheets.contains { $0.id == selected } } }
     var sheet: Sheet? { chapter?.sheets.first { $0.id == selected } }
     var failedRecovery = false
 
-    init() { Self.windows.add(self) }
-    deinit { scope?.stopAccessingSecurityScopedResource() }
+    let recoveryRoot: URL
+    init(recoveryRoot: URL = ProjectFiles.recoveryFolder) {
+        self.recoveryRoot = recoveryRoot
+        Self.windows.add(self)
+    }
+    deinit { monitor?.stop(); scope?.stopAccessingSecurityScopedResource() }
 
     func attempt(_ work: () throws -> Void) {
         do { try work() } catch { message = error.localizedDescription }
@@ -82,10 +89,11 @@ final class Workspace: ObservableObject {
         rememberPosition()
         let access = url.startAccessingSecurityScopedResource()
         do {
-            let disk = ProjectFiles(root: url)
+            let disk = ProjectFiles(root: url, recoveryRoot: recoveryRoot)
             if create { try disk.create() }
             let (loaded, bytes) = try disk.load()
-            monitor = nil
+            monitor?.stop(); monitor = nil
+            refreshTask?.cancel(); changedFiles.removeAll()
             scope?.stopAccessingSecurityScopedResource()
             scope = access ? url : nil
             files = disk
@@ -135,6 +143,7 @@ final class Workspace: ObservableObject {
             message = error.localizedDescription
         }
         didSelect()
+        updateTransferStatus()
     }
 
     func edit(_ value: String) {
@@ -161,7 +170,7 @@ final class Workspace: ObservableObject {
                 dirty = false
                 editable = false
             } else {
-                do { try ProjectFiles.recover(Data(text.utf8), named: files.sheet(sheet).lastPathComponent, project: files.root.lastPathComponent) }
+                do { try files.recover(Data(text.utf8), named: files.sheet(sheet).lastPathComponent) }
                 catch { failedRecovery = true; throw error }
             }
             throw error
@@ -318,9 +327,7 @@ final class Workspace: ObservableObject {
         editor.focus()
     }
 
-    func watch() { }
     func didSelect() { highlightedSource = nil; returnRange = nil }
 }
 
-// Implemented with coordinated iCloud observation in the sync milestone.
-final class ProjectMonitor {}
+

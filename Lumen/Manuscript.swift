@@ -36,12 +36,18 @@ enum ManuscriptError: LocalizedError {
 
 struct ProjectFiles {
     let root: URL
+    var recoveryRoot = Self.recoveryFolder
     var manifest: URL { root.appending(path: "Manuscript.json") }
     func sheet(_ item: Sheet) -> URL { root.appending(path: "Sheets/\(item.file.uuidString).md") }
     func note(_ chapter: UUID) -> URL { root.appending(path: "Notes/\(chapter.uuidString).md") }
 
     func read(_ url: URL) throws -> Data? {
-        try coordinated(url, writing: false) { location in
+        if let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
+           values.ubiquitousItemDownloadingStatus == .notDownloaded {
+            try FileManager.default.startDownloadingUbiquitousItem(at: url)
+            throw ManuscriptError.unavailable
+        }
+        return try coordinated(url, writing: false) { location in
             if let values = try? location.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
                values.ubiquitousItemDownloadingStatus == .notDownloaded {
                 try FileManager.default.startDownloadingUbiquitousItem(at: location)
@@ -59,7 +65,7 @@ struct ProjectFiles {
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { old = nil }
             if old == bytes { return }
             guard old == expected else {
-                try Self.recover(bytes, named: location.lastPathComponent, project: root.lastPathComponent)
+                try recover(bytes, named: location.lastPathComponent)
                 throw ManuscriptError.changed
             }
             try bytes.write(to: location, options: .atomic)
@@ -81,8 +87,8 @@ struct ProjectFiles {
     static var recoveryFolder: URL { URL.applicationSupportDirectory.appending(path: "Lumen/Recovery") }
 
     @discardableResult
-    static func recover(_ bytes: Data, named: String, project: String) throws -> URL {
-        let folder = recoveryFolder.appending(path: project)
+    func recover(_ bytes: Data, named: String) throws -> URL {
+        let folder = recoveryRoot.appending(path: root.lastPathComponent)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let location = folder.appending(path: "\(UUID().uuidString)-\(named)")
         try bytes.write(to: location, options: .atomic)

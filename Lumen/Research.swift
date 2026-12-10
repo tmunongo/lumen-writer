@@ -41,7 +41,7 @@ extension Workspace {
     var sources: [Source] { book?.sources ?? [] }
     var chapterSources: [Source] { sources.filter { source in source.uses.contains { $0.chapter == chapter?.id } } }
 
-    func keep(_ source: Source, takeaway: String) throws {
+    func keep(_ source: Source, takeaway: String, original: Source? = nil) throws {
         guard let chapter else { return }
         var source = source
         if !source.url.isEmpty && source.webURL == nil { throw CheckInput("Enter an http or https URL, or leave it empty for a printed source.") }
@@ -50,6 +50,10 @@ extension Workspace {
         else { throw CheckInput("Give the source a title and an excerpt or takeaway.") }
         if let i = source.uses.firstIndex(where: { $0.chapter == chapter.id }) { source.uses[i].takeaway = takeaway }
         else { source.uses.append(ChapterUse(chapter: chapter.id, takeaway: takeaway)) }
+        if let original, let latest = sources.first(where: { $0.id == original.id }), latest != original {
+            if let files { try files.recover(JSONEncoder().encode(source), named: "source-" + source.id.uuidString + ".json") }
+            throw CheckInput("This source changed while you were editing. Your version is in Open Recovery Folder. Reopen the source to see the latest edit.")
+        }
         try changeBook { book, _ in
             var sources = book.sources ?? []
             if let i = sources.firstIndex(where: { $0.id == source.id }) { sources[i] = source }

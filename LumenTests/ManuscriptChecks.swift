@@ -17,7 +17,9 @@ enum ManuscriptChecks {
     @MainActor static func run() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Lumen Checks \(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let model = Workspace()
+        let recovery = FileManager.default.temporaryDirectory.appending(path: "Lumen Recovery Check " + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: recovery) }
+        let model = Workspace(recoveryRoot: recovery)
         try model.openProject(root, create: true, recordRecent: false)
         let disk = ProjectFiles(root: root)
         let original = try disk.load().0.chapters[0].sheets[0]
@@ -48,5 +50,27 @@ enum ManuscriptChecks {
         let document = PDFDocument(data: try compiled.pdf(title: "Manuscript"))
         try expect((document?.pageCount ?? 0) > 1 && document?.string?.contains("Source notes") == true, "PDF paginated and notes included")
         try expect(try disk.load().0.chapters.count == 2, "New chapter persisted")
+        let activeURL = disk.sheet(model.sheet!)
+        let previous = try disk.read(activeURL)
+        try disk.write(Data("Remote draft".utf8), to: activeURL, replacing: previous)
+        model.edit("Offline local draft")
+        do { try model.flush(); throw CheckFailure("Concurrent save must report conflict") }
+        catch ManuscriptError.changed { }
+        let recovered = recovery.appending(path: root.lastPathComponent)
+        let copies = try FileManager.default.contentsOfDirectory(at: recovered, includingPropertiesForKeys: nil)
+        try expect(try copies.contains { try Data(contentsOf: $0) == Data("Offline local draft".utf8) }, "Local conflict version retained")
+        try expect(try disk.read(activeURL) == Data("Remote draft".utf8), "Concurrent text never overwritten")
+        try model.refresh()
+        try expect(model.text == "Remote draft" && model.editable, "Reload current disk version")
+        let newDisk = ProjectFiles(root: root, recoveryRoot: recovery)
+        let (originalBook, oldManifest) = try newDisk.load()
+        var theirs = originalBook; theirs.chapters.reverse()
+        try newDisk.save(theirs, replacing: oldManifest)
+        var ours = originalBook; ours.title = "Local title"
+        do { try newDisk.save(ours, replacing: oldManifest); throw CheckFailure("Concurrent structure must report conflict") }
+        catch ManuscriptError.changed { }
+        try model.refresh()
+        try expect(model.book?.chapters.first?.id == theirs.chapters.first?.id, "Concurrent chapter order survives")
+
     }
 }

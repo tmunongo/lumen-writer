@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum ResearchForm: Identifiable {
-    case source(Source), note
+    case source(Source), note(UUID, String, Data?)
     var id: String {
         switch self {
         case .source(let source): source.id.uuidString
@@ -34,7 +34,7 @@ struct ResearchMargin: View {
                         HStack {
                             Text("Chapter notes").font(.headline)
                             Spacer()
-                            Button(note.isEmpty ? "Add" : "Edit") { form = .note }.disabled(!noteAvailable)
+                            Button(note.isEmpty ? "Add" : "Edit") { if let id = model.chapter?.id { form = .note(id, note, noteBytes) } }.disabled(!noteAvailable)
                         }
                         if !note.isEmpty { Text(note).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                         Divider()
@@ -77,12 +77,13 @@ struct ResearchMargin: View {
             }
         }
         .onChange(of: model.chapter?.id, initial: true) { _, _ in loadNote() }
+        .onChange(of: model.noteRevision) { _, _ in loadNote() }
         .sheet(item: $form) { form in
             switch form {
             case .source(let source): SourceForm(model: model, source: source)
-            case .note: NoteForm(text: note) { value in
-                guard let files = model.files, let chapter = model.chapter else { throw ManuscriptError.invalid }
-                try files.write(Data(value.utf8), to: files.note(chapter.id), replacing: noteBytes)
+            case .note(let id, let original, let bytes): NoteForm(text: original) { value in
+                guard let files = model.files else { throw ManuscriptError.invalid }
+                try files.write(Data(value.utf8), to: files.note(id), replacing: bytes)
                 loadNote()
             }
             }
@@ -120,7 +121,13 @@ private struct NoteForm: View {
 
 private struct SourceForm: View {
     @ObservedObject var model: Workspace
+    let original: Source
     @State var source: Source
+    init(model: Workspace, source: Source) {
+        self.model = model
+        original = source
+        _source = State(initialValue: source)
+    }
     @State private var takeaway = ""
     @State private var error = ""
     @Environment(\.dismiss) var dismiss
@@ -138,7 +145,7 @@ private struct SourceForm: View {
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
             HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Keep Source") {
-                    do { try model.keep(source, takeaway: takeaway); dismiss() } catch { self.error = error.localizedDescription }
+                    do { try model.keep(source, takeaway: takeaway, original: original); dismiss() } catch { self.error = error.localizedDescription }
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(22).frame(width: 450)
