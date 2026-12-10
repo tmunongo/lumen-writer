@@ -187,7 +187,7 @@ extension ProjectFiles {
 
 extension Workspace {
     func openReadThrough() {
-        guard book != nil else { return }
+        guard book != nil, !outlining else { return }
         attempt {
             try flush()
             rememberPosition()

@@ -23,6 +23,8 @@ final class Workspace: ObservableObject {
     var returnRange: NSRange?
     @Published var inspector = false
     @Published var revising = false
+    @Published var outlining = false
+    @Published var outlineNotes: [String: String] = [:]
     @Published var reading = false
     @Published var revisionNotes: [RevisionNote] = [] { didSet { indexMovedComments() } }
     @Published var commentLocations: [UUID: UUID] = [:]
@@ -108,6 +110,7 @@ final class Workspace: ObservableObject {
             scope?.stopAccessingSecurityScopedResource()
             scope = access ? url : nil
             reading = false; commentLocations = [:]; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
+            outlining = false; outlineNotes = [:]
             files = disk
             book = loaded
             manifestBytes = bytes
@@ -217,15 +220,21 @@ final class Workspace: ObservableObject {
         book = next
     }
 
-    func add(chapter newChapter: Bool, title: String) throws {
+    func add(chapter newChapter: Bool, title: String, to parent: UUID? = nil, selectNew: Bool = true) throws {
         let item = Sheet(title: newChapter ? "Opening" : title, fileLabel: title)
-        guard let chapter else { return }
+        let destination = parent ?? chapter?.id
         try changeBook { book, disk in
+            if newChapter {
+                book.chapters.append(Chapter(title: title, sheets: [item]))
+            } else {
+                guard let index = book.chapters.firstIndex(where: { $0.id == destination }) else {
+                    throw CheckInput("The destination chapter is no longer in this manuscript.")
+                }
+                book.chapters[index].sheets.append(item)
+            }
             try disk.write(Data(), to: disk.sheet(item), replacing: nil)
-            if newChapter { book.chapters.append(Chapter(title: title, sheets: [item])) }
-            else if let index = book.chapters.firstIndex(where: { $0.id == chapter.id }) { book.chapters[index].sheets.append(item) }
         }
-        select(item.id)
+        if selectNew { select(item.id) }
     }
 
     func rename(_ id: UUID, title: String) throws {

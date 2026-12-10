@@ -1,0 +1,65 @@
+import Foundation
+import PDFKit
+#if !LUMEN_CHECK
+@testable import Lumen
+#endif
+
+enum OutlineChecks {
+    @MainActor static func run() throws {
+        let temp = FileManager.default.temporaryDirectory.appending(path: "Lumen Outline \(UUID())")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let root = temp.appending(path: "Working Coast")
+        let workspace = Workspace(recoveryRoot: temp.appending(path: "Recovery"))
+        try workspace.openProject(root, create: true, recordRecent: false)
+        let disk = ProjectFiles(root: root)
+        let initial = try disk.load().0
+        let chapter = initial.chapters[0], sheet = chapter.sheets[0]
+        let promise = "Private premise about tides."
+        workspace.edit("A tide gauge stands at the quay.")
+        workspace.caret = NSRange(location: 4, length: 5)
+        workspace.openOutline()
+        try ManuscriptChecks.expect(workspace.outlining && workspace.outlineNotes.isEmpty && !FileManager.default.fileExists(atPath: disk.outlineFile.path), "An existing manuscript opens without creating planning data")
+        try ManuscriptChecks.expect(try disk.readText(sheet) == workspace.text, "Opening the outline saves pending prose")
+        try workspace.saveSynopsis(promise, for: .manuscript, replacing: "", project: initial.id)
+        try workspace.saveSynopsis("Introduce the harbour.", for: .chapter(chapter.id), replacing: "", project: initial.id)
+        try workspace.saveSynopsis("Describe the gauge.", for: .sheet(sheet.id), replacing: "", project: initial.id)
+
+        try workspace.add(chapter: true, title: "Harbour records", selectNew: false)
+        let second = try disk.load().0.chapters[1]
+        try workspace.add(chapter: false, title: "A year of observations", to: second.id, selectNew: false)
+        let planned = try disk.load().0.chapters[1].sheets[1]
+        try ManuscriptChecks.expect(workspace.selected == sheet.id && workspace.caret == NSRange(location: 4, length: 5), "Planning another chapter preserves the draft selection")
+        try workspace.saveSynopsis("Compare spring tides.", for: .sheet(planned.id), replacing: "", project: initial.id)
+        try workspace.rename(planned.id, title: "Spring tides")
+        try workspace.reorder(planned.id, by: -1)
+        try workspace.reorder(second.id, by: -1)
+        let book = try disk.load().0
+        try ManuscriptChecks.expect(book.chapters[0].id == second.id && book.chapters[0].sheets[0].id == planned.id && workspace.synopsis(for: .sheet(planned.id)) == "Compare spring tides.", "Renaming and rearranging retain the same outline entries")
+        let reading = try ReadingCopy(book: book, read: disk.readText)
+        let compiled = try CompiledManuscript(book: book, files: disk, chapterID: nil)
+        let pdf = PDFDocument(data: try compiled.pdf(title: book.title))?.string ?? ""
+        for content in [reading.string, compiled.markdown, pdf] {
+            guard let first = content.range(of: "Harbour records"), let last = content.range(of: chapter.title) else { throw CheckFailure("Missing outline chapters in the manuscript") }
+            try ManuscriptChecks.expect(first.lowerBound < last.lowerBound && !content.contains(promise) && !content.contains("Compare spring tides."), "Read-through and exports follow outline order and omit private plans")
+        }
+        let (local, bytes) = try disk.readOutline()
+        var remote = local
+        remote[OutlineTarget.sheet(sheet.id).key] = "Another Mac edited this."
+        try disk.write(JSONEncoder().encode(remote), to: disk.outlineFile, replacing: bytes)
+        try workspace.saveSynopsis("Plan changed here.", for: .chapter(chapter.id), replacing: "Introduce the harbour.", project: initial.id)
+        do {
+            try workspace.saveSynopsis("Stale edit", for: .sheet(sheet.id), replacing: "Describe the gauge.", project: initial.id)
+            throw CheckFailure("Concurrent edits to the same synopsis must be detected")
+        } catch is CheckInput { }
+        try ManuscriptChecks.expect(workspace.synopsis(for: .sheet(sheet.id)) == "Another Mac edited this.", "An independent edit merges and a competing edit preserves the saved text")
+        workspace.openDraftFromOutline(planned.id)
+        try ManuscriptChecks.expect(!workspace.outlining && workspace.selected == planned.id && workspace.text.isEmpty, "A planned sheet opens directly for drafting")
+        try workspace.openProject(temp.appending(path: "Other"), create: true, recordRecent: false)
+        try workspace.openProject(root, recordRecent: false)
+        workspace.openOutline()
+        try ManuscriptChecks.expect(workspace.synopsis(for: .manuscript) == promise && workspace.synopsis(for: .chapter(chapter.id)) == "Plan changed here.", "Premise and chapter synopsis survive reopening")
+        try workspace.saveSynopsis("", for: .manuscript, replacing: promise, project: initial.id)
+        try ManuscriptChecks.expect(try disk.readOutline().notes[OutlineTarget.manuscript.key] == nil, "Removing the premise clears only that entry")
+    }
+}

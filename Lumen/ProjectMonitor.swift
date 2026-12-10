@@ -65,6 +65,7 @@ extension Workspace {
         var candidates = changed
         candidates.insert(files.manifest)
         if changed.isEmpty { candidates.insert(files.revisionFile) }
+        if outlining && changed.isEmpty { candidates.insert(files.outlineFile) }
         if let sheet { candidates.insert(files.sheet(sheet)) }
         if let chapter { candidates.insert(files.note(chapter.id)) }
         for url in candidates { try archiveConflicts(at: url, files: files) }
@@ -75,6 +76,12 @@ extension Workspace {
                 if let editingNote, latest.first(where: { $0.id == editingNote.id }) != editingNote {
                     self.editingNote = latest.first { $0.id == editingNote.id }
                 }
+            }
+        }
+        if outlining && (changed.isEmpty || changed.contains(files.outlineFile)) {
+            attempt {
+                let notes = try files.readOutline().notes
+                if notes != outlineNotes { outlineNotes = notes }
             }
         }
         let (next, bytes) = try files.load()

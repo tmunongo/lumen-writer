@@ -5,6 +5,7 @@ struct CheckMain {
     @MainActor static func main() {
         do {
             try ManuscriptChecks.run()
+            try OutlineChecks.run()
             try NativeEditorChecks.run()
             try ReadThroughChecks.run()
             print("Manuscript checks passed")
