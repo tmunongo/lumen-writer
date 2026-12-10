@@ -64,6 +64,9 @@ struct WorkspaceView: View {
             ReadingView(model: model)
                 .frame(width: min(980, max(600, window.width - 44)), height: min(740, max(360, window.height - 52)))
         }
+        .sheet(item: $model.commentForm, onDismiss: model.editor.focus) { draft in
+            DraftCommentForm(model: model, draft: draft)
+        }
         .sheet(item: $model.naming) { action in
             NameForm(action: action) { title in
                 model.attempt {
@@ -102,6 +105,25 @@ struct WorkspaceView: View {
         }
         .toolbar {
             if !model.focus {
+                Menu("Comments", systemImage: "text.bubble") {
+                    Button("Add Comment to Selection…") { model.addDraftComment() }
+                        .disabled(!model.hasPassageSelection || !model.editable)
+                    if !model.sheetComments.isEmpty {
+                        Section("On This Sheet") {
+                            ForEach(model.sheetComments) { note in
+                                Button(String(note.comment.prefix(64))) { model.showDraftComment(note) }
+                            }
+                        }
+                    }
+                    let others = model.revisionNotes.filter { $0.anchor.sheetID != model.selected }
+                    if !others.isEmpty {
+                        Menu("Other Sheets") {
+                            ForEach(others) { note in
+                                Button(String(note.comment.prefix(64))) { model.showDraftComment(note) }
+                            }
+                        }
+                    }
+                }.help("Comment on a selection or revisit a saved comment")
                 Button("Read Through", systemImage: "book.pages") { model.openReadThrough() }.help("Read the full manuscript and leave revision notes")
                 Button("Chapter Research", systemImage: "sidebar.right") { model.showInspector(revision: false) }
                     .help("Show chapter notes and sources")
@@ -131,6 +153,7 @@ struct WorkspaceView: View {
                         Image(systemName: "note.text").accessibilityHidden(true)
                         Text(note.comment).lineLimit(3).help(note.comment)
                         Spacer()
+                        Button("Edit…") { model.editComment(note) }
                         Button("Resolve") { model.attempt { try model.resolveNote(note.id) } }
                         Button("Hide Note", systemImage: "xmark") { model.editingNote = nil }
                             .labelStyle(.iconOnly)
@@ -139,7 +162,9 @@ struct WorkspaceView: View {
                 }
                 ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
                                  size: size, columns: columns, editable: model.editable, handle: model.editor,
-                                 openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })
+                                 sheet: sheet, comments: model.sheetComments, addComment: model.addDraftComment,
+                                 showComment: model.showDraftComment, openSource: model.revealSource,
+                                 change: model.edit, selection: model.draftSelectionChanged)
                 if !model.focus {
                     HStack {
                         Text(model.dirty ? "Saving…" : model.cloudStatus)

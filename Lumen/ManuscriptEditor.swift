@@ -24,6 +24,29 @@ final class EditorHandle: ObservableObject {
 private final class WritingTextView: NSTextView {
     var columnWidth: CGFloat = 650 { didSet { updateInsets() } }
 
+    var addComment: (() -> Void)?
+    var commentAtClick: (() -> Void)?
+    var findComment: ((Int) -> RevisionNote?)?
+    var showComment: ((RevisionNote) -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let menu = super.menu(for: event) else { return nil }
+        let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        let item = NSMenuItem(title: "Add Comment…", action: #selector(composeComment), keyEquivalent: "")
+        item.target = self
+        if selectedRange().length > 0 && isEditable { menu.insertItem(item, at: 0) }
+        if let note = findComment?(index) {
+            commentAtClick = { [weak self] in self?.showComment?(note) }
+            let show = NSMenuItem(title: "Show Comment", action: #selector(openComment), keyEquivalent: "")
+            show.target = self
+            menu.insertItem(show, at: 0)
+        }
+        return menu
+    }
+
+    @objc private func composeComment() { addComment?() }
+    @objc private func openComment() { commentAtClick?() }
+
     override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == .string else { return super.writeSelection(to: board, type: type) }
         let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
@@ -51,6 +74,10 @@ struct ManuscriptEditor: NSViewRepresentable {
     let columns: Double
     let editable: Bool
     let handle: EditorHandle
+    let sheet: Sheet
+    let comments: [RevisionNote]
+    let addComment: () -> Void
+    let showComment: (RevisionNote) -> Void
     let openSource: (UUID) -> Void
     let change: (String) -> Void
     let selection: (NSRange) -> Void
@@ -78,6 +105,9 @@ struct ManuscriptEditor: NSViewRepresentable {
         editor.textContainer?.widthTracksTextView = true
         context.coordinator.view = editor
         editor.delegate = context.coordinator
+        editor.findComment = { [weak coordinator = context.coordinator] index in
+            coordinator?.marks.first { NSLocationInRange(index, $0.range) }?.note
+        }
         scroll.documentView = editor
         handle.view = editor
         return scroll
@@ -86,7 +116,10 @@ struct ManuscriptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? WritingTextView else { return }
         let coordinator = context.coordinator
+        let newNotes = coordinator.parent.comments != comments
         coordinator.parent = self
+        editor.addComment = addComment
+        editor.showComment = showComment
         coordinator.updating = true
         defer { coordinator.updating = false }
         editor.isEditable = editable
@@ -106,6 +139,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             let start = min(oldSelection.location, length)
             let range = NSRange(location: start, length: min(oldSelection.length, length - start))
             editor.setSelectedRange(range)
+            coordinator.updateMarks(in: editor)
             coordinator.styleAll(editor)
             editor.scrollRangeToVisible(range)
             if newDocument {
@@ -114,6 +148,9 @@ struct ManuscriptEditor: NSViewRepresentable {
                     editor.window?.makeFirstResponder(editor)
                 }
             }
+        } else if newNotes {
+            coordinator.updateMarks(in: editor)
+            coordinator.styleAll(editor)
         } else if newSize { coordinator.styleAll(editor) }
     }
 
@@ -123,6 +160,30 @@ struct ManuscriptEditor: NSViewRepresentable {
         var size: CGFloat = 18
         var updating = false
         var pendingEdit: NSRange?
+        var marks: [(note: RevisionNote, range: NSRange)] = []
+        private var markupTask: Task<Void, Never>?
+
+        func updateMarks(in editor: NSTextView) {
+            markupTask?.cancel()
+            let sheet = parent.sheet
+            marks = parent.comments.compactMap { note in
+                guard note.anchor.backingID == sheet.file,
+                      let match = try? note.anchor.locate(in: [sheet], read: { _ in editor.string }) else { return nil }
+                return (note, match.range)
+            }
+        }
+
+        private func scheduleMarks(in editor: NSTextView) {
+            guard !parent.comments.isEmpty else { return }
+            markupTask?.cancel()
+            markupTask = Task { @MainActor [weak self, weak editor] in
+                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                guard let self, let editor, !editor.hasMarkedText() else { return }
+                let previous = marks.map(\.range)
+                updateMarks(in: editor)
+                restyle(editor, ranges: previous + marks.map(\.range))
+            }
+        }
         let undo = UndoManager()
 
         weak var view: NSTextView?
@@ -138,6 +199,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             guard !updating, let view else { return }
             // TextKit can complete undo without calling textDidChange. Publish before SwiftUI redraws.
             parent.change(view.string)
+            updateMarks(in: view)
             styleAll(view)
         }
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
@@ -150,7 +212,19 @@ struct ManuscriptEditor: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
-            pendingEdit = NSRange(location: affectedCharRange.location, length: replacementString?.utf16.count ?? 0)
+            let length = replacementString?.utf16.count ?? 0
+            if !marks.isEmpty, affectedCharRange.location != NSNotFound {
+                marks = marks.compactMap { mark in
+                    if NSMaxRange(mark.range) <= affectedCharRange.location { return mark }
+                    if mark.range.location >= NSMaxRange(affectedCharRange) {
+                        return (mark.note, NSRange(location: mark.range.location + length - affectedCharRange.length, length: mark.range.length))
+                    }
+                    textView.textStorage?.removeAttribute(.backgroundColor, range: mark.range)
+                    textView.textStorage?.removeAttribute(.toolTip, range: mark.range)
+                    return nil
+                }
+            }
+            pendingEdit = NSRange(location: affectedCharRange.location, length: length)
             return true
         }
 
@@ -160,6 +234,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             guard !editor.hasMarkedText() else { return }
             restyle(editor, ranges: [pendingEdit, editor.selectedRange()].compactMap { $0 })
             pendingEdit = nil
+            scheduleMarks(in: editor)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -192,6 +267,13 @@ struct ManuscriptEditor: NSViewRepresentable {
                 guard range.length > 0 else { continue }
                 storage.setAttributes(base, range: range)
                 MarkdownStyle.apply(to: storage, range: range, selection: selected, size: size)
+                for mark in marks {
+                    let span = NSIntersectionRange(range, mark.range)
+                    if span.length > 0 {
+                        storage.addAttributes([.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.24),
+                                               .toolTip: mark.note.comment], range: span)
+                    }
+                }
             }
             storage.endEditing()
             editor.typingAttributes = base

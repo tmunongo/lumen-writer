@@ -26,6 +26,8 @@ final class Workspace: ObservableObject {
     @Published var reading = false
     @Published var revisionNotes: [RevisionNote] = []
     @Published var editingNote: RevisionNote?
+    @Published var commentForm: DraftComment?
+    @Published var hasPassageSelection = false
     var readerReturnSelection: NSRange?
     @Published var wordCount = 0
     var countTask: Task<Void, Never>?
@@ -103,7 +105,7 @@ final class Workspace: ObservableObject {
             refreshTask?.cancel(); changedFiles.removeAll()
             scope?.stopAccessingSecurityScopedResource()
             scope = access ? url : nil
-            reading = false; revisionNotes = []; editingNote = nil; readerReturnSelection = nil
+            reading = false; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
             files = disk
             book = loaded
             manifestBytes = bytes
@@ -117,6 +119,7 @@ final class Workspace: ObservableObject {
                 if let bookmark = bookmark() { UserDefaults.standard.set(bookmark, forKey: "lastFolder") }
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
             }
+            attempt { revisionNotes = try disk.readRevisionNotes().0 }
             watch()
         } catch {
             if access { url.stopAccessingSecurityScopedResource() }
@@ -138,7 +141,7 @@ final class Workspace: ObservableObject {
         guard let files, let target = book?.chapters.flatMap(\.sheets).first(where: { $0.id == id }) else { return }
         do { try flush() } catch { message = error.localizedDescription; return }
         rememberPosition()
-        if selected != id { editingNote = nil }
+        if selected != id { editingNote = nil; hasPassageSelection = false; commentForm = nil }
         selected = id
         caret = NSRange(location: UserDefaults.standard.integer(forKey: "caret-\(id)"), length: 0)
         do {
@@ -360,5 +363,3 @@ final class Workspace: ObservableObject {
 
     func didSelect() { highlightedSource = nil; returnRange = nil; countWords() }
 }
-
-

@@ -142,7 +142,7 @@ struct PassageAnchor: Codable, Equatable {
 struct RevisionNote: Identifiable, Codable, Equatable {
     var id = UUID()
     let anchor: PassageAnchor
-    let comment: String
+    var comment: String
     let originalChapter: String
 }
 
@@ -154,9 +154,9 @@ extension ProjectFiles {
         return (try JSONDecoder().decode([RevisionNote].self, from: bytes), bytes)
     }
 
-    func updateRevisionNotes(_ update: (inout [RevisionNote]) -> Void) throws -> [RevisionNote] {
+    func updateRevisionNotes(_ update: (inout [RevisionNote]) throws -> Void) throws -> [RevisionNote] {
         var (notes, previous) = try readRevisionNotes()
-        update(&notes)
+        try update(&notes)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try write(encoder.encode(notes), to: revisionFile, replacing: previous)
@@ -175,11 +175,13 @@ extension Workspace {
         }
     }
 
-    func markPassage(_ anchor: PassageAnchor, comment: String, chapter: String) throws {
+    @discardableResult
+    func markPassage(_ anchor: PassageAnchor, comment: String, chapter: String) throws -> RevisionNote {
         let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let files, !trimmed.isEmpty else { throw CheckInput("Add a revision note before saving.") }
         let note = RevisionNote(anchor: anchor, comment: trimmed, originalChapter: chapter)
         revisionNotes = try files.updateRevisionNotes { $0.append(note) }
+        return note
     }
 
     func resolveNote(_ id: UUID) throws {
@@ -205,8 +207,15 @@ extension Workspace {
         if focus { toggleFocus() }
         editingNote = note
         caret = target.range
-        readerReturnSelection = target.range
-        reading = false
+        if reading {
+            readerReturnSelection = target.range
+            reading = false
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard self?.selected == target.sheetID else { return }
+                self?.editor.select(target.range)
+            }
+        }
     }
 
     func draftWithSource(_ id: UUID, chapterID: UUID) throws {
