@@ -29,7 +29,16 @@ enum ManuscriptChecks {
         let stored = try disk.load().0
         try expect(try disk.readText(stored.chapters[0].sheets[0]) == "Second passage.", "Reordered sheet text")
         try expect(try disk.readText(stored.chapters[0].sheets[1]) == "First passage.\n", "Original passage preserved")
+        var source = Source()
+        source.title = "Field Journal"; source.author = "A. Writer"; source.locator = "p. 12"
+        source.excerpt = "An exact excerpt."
+        try model.keep(source, takeaway: "Why it matters here.")
+        let firstChapter = model.chapter!.id
         try model.add(chapter: true, title: "Chapter Two")
+        try model.keep(model.sources[0], takeaway: "A different reason.")
+        try expect(model.sources.count == 1 && model.sources[0].uses.count == 2, "One source can serve two chapters")
+        try expect(model.sources[0].uses.first(where: { $0.chapter == firstChapter })?.takeaway == "Why it matters here.", "Private takeaway preserved")
+        try expect(Source.id(at: 4, in: source.marker) == source.id, "Citation returns to exact source")
         try expect(try disk.load().0.chapters.count == 2, "New chapter persisted")
     }
 }

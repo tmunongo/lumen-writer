@@ -17,6 +17,7 @@ struct Manuscript: Codable, Equatable {
     var id = UUID()
     var title: String
     var chapters: [Chapter]
+    var sources: [Source]?
 }
 
 enum ManuscriptError: LocalizedError {

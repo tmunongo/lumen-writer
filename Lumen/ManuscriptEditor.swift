@@ -43,6 +43,7 @@ struct ManuscriptEditor: NSViewRepresentable {
     let columns: Double
     let editable: Bool
     let handle: EditorHandle
+    let openSource: (UUID) -> Void
     let change: (String) -> Void
     let selection: (NSRange) -> Void
 
@@ -116,6 +117,13 @@ struct ManuscriptEditor: NSViewRepresentable {
         init(_ parent: ManuscriptEditor) { self.parent = parent }
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL, url.scheme == "lumen-source", let id = UUID(uuidString: url.lastPathComponent) else { return false }
+            textView.setSelectedRange(NSRange(location: charIndex, length: 0))
+            parent.openSource(id)
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard !updating, let editor = notification.object as? NSTextView else { return }
             parent.change(editor.string)
@@ -186,6 +194,17 @@ enum MarkdownStyle {
                     storage.addAttribute(.foregroundColor, value: active ? NSColor.secondaryLabelColor : NSColor.clear, range: mark)
                     if !active { storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.1), range: mark) }
                 }
+            }
+        }
+        for match in Source.markerPattern.matches(in: storage.string, range: range) {
+            let id = (storage.string as NSString).substring(with: match.range(at: 1))
+            if let url = URL(string: "lumen-source://excerpt/" + id) {
+                storage.addAttributes([.link: url, .foregroundColor: NSColor.linkColor, .font: NSFont.systemFont(ofSize: size * 0.78)], range: match.range)
+            }
+            if !(match.range.location...NSMaxRange(match.range)).contains(selection.location) {
+                // Keep the short 'src' label visible while the stable ID stays in the plain text.
+                let hidden = NSRange(location: match.range.location + 5, length: match.range.length - 6)
+                storage.addAttributes([.foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 0.1)], range: hidden)
             }
         }
     }

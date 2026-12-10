@@ -51,6 +51,9 @@ struct ManuscriptCommands: Commands {
                 if model?.focus == true { model?.toggleFocus() }
                 model?.inspector.toggle()
             }.keyboardShortcut("r", modifiers: [.command, .option])
+            Button("Show Source at Caret") {
+                if let model, let id = Source.id(at: model.caret.location, in: model.text) { model.revealSource(id) }
+            }
             Divider()
             Button("Move Sheet Up") { move(-1) }.keyboardShortcut(.upArrow, modifiers: [.control, .command])
             Button("Move Sheet Down") { move(1) }.keyboardShortcut(.downArrow, modifiers: [.control, .command])

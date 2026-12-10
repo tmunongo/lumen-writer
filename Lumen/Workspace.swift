@@ -18,6 +18,8 @@ final class Workspace: ObservableObject {
     @Published var editable = false
     @Published var message: String?
     @Published var focus = false
+    @Published var highlightedSource: UUID?
+    var returnRange: NSRange?
     @Published var inspector = false
     @Published var search = ""
     @Published var hits: [SearchHit] = []
@@ -317,7 +319,7 @@ final class Workspace: ObservableObject {
     }
 
     func watch() { }
-    func didSelect() { }
+    func didSelect() { highlightedSource = nil; returnRange = nil }
 }
 
 // Implemented with coordinated iCloud observation in the sync milestone.

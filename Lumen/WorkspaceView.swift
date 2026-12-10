@@ -67,7 +67,7 @@ struct WorkspaceView: View {
                 VStack(spacing: 0) {
                     ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
                                      size: size, columns: columns, editable: model.editable, handle: model.editor,
-                                     change: model.edit, selection: { model.caret = $0 })
+                                     openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })
                     if !model.focus {
                         HStack {
                             Text(model.cloudStatus)
@@ -78,6 +78,7 @@ struct WorkspaceView: View {
                 }
             }
         }
+        .inspector(isPresented: $model.inspector) { ResearchMargin(model: model).inspectorColumnWidth(min: 240, ideal: 300, max: 380) }
         .navigationTitle(model.book?.title ?? "Lumen")
         .navigationSubtitle(model.focus ? "" : model.chapter?.title ?? "")
         .onChange(of: model.focus) { _, flag in
@@ -85,6 +86,8 @@ struct WorkspaceView: View {
         }
         .toolbar {
             if !model.focus {
+                Button("Chapter Research", systemImage: "sidebar.right") { model.inspector.toggle() }
+                    .help("Show chapter notes and sources")
                 Menu("Manuscript Actions", systemImage: "ellipsis.circle") {
                     Button("New Chapter…") { naming = .chapter }
                     Button("New Sheet…") { naming = .sheet }
