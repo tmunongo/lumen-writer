@@ -29,8 +29,9 @@ struct WorkspaceView: View {
             if model.book != nil { manuscript }
             else {
                 VStack(spacing: 20) {
-                    Image(systemName: "text.book.closed").font(.system(size: 42, weight: .light)).foregroundStyle(.secondary)
-                    Text("Lumen").font(.system(size: 34, weight: .medium))
+                    Image(nsImage: NSApplication.shared.applicationIconImage)
+                        .resizable().frame(width: 100, height: 100).accessibilityHidden(true)
+                    Text("Lumen").font(.system(size: 42, weight: .medium, design: .serif))
                     HStack {
                         Button("Open Manuscript…") { model.chooseProject(new: false) }
                         Button("New Manuscript…") { model.chooseProject(new: true) }.keyboardShortcut(.defaultAction)

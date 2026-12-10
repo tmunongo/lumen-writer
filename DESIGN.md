@@ -1,5 +1,13 @@
 # Writing in Lumen
 
+## App identity
+
+Lumen’s mark is a folded ivory page in the shape of an L, with an amber-lit edge on a midnight-teal tile. Use it on the welcome screen, in Finder and in the Dock. The editor follows the writer’s system appearance and accent. The book face belongs to read-through and the welcome wordmark.
+
+The built-in image generator produced the master with this prompt:
+
+> A single finished 1024×1024 macOS app icon for Lumen, a nonfiction manuscript editor. A deep midnight-teal rounded-square tile with one bold sculptural ivory sheet folded into a capital L. The lower fold turns upward and catches warm amber light. Tactile paper edges, restrained depth, broad clean silhouette legible in the Dock at 16 pixels. Frontal view, centered tile occupying about 86 percent of the square, generous transparent margin outside it. No wordmark, no lettering beyond the implied L, no small decoration or background scene.
+
 The insertion point is the center of the workspace. Open on the last sheet and sentence. Use the macOS system typeface, accent, toolbar, split view and inspector. Center an adjustable column of prose with breathing room above the first line. Focus collapses the sidebars and count. Restore exactly where the writer left off.
 
 A chapter is directly writable. Its optional sheets appear beneath it in manuscript order. The research margin follows the active chapter. Show the excerpt first, then the writer's reason for keeping it, then its origin. Insert a source note at the caret and make the return journey from that note to its excerpt possible.

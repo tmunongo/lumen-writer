@@ -2,13 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="build/Lumen.app"
-mkdir -p "$app/Contents/MacOS" build/ModuleCache
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/ModuleCache
+cp Lumen/Lumen.icns "$app/Contents/Resources/Lumen.icns"
 sdk="$(./scripts/sdk-path)"
 swiftc -sdk "$sdk" -parse-as-library -target "$(uname -m)-apple-macosx15.0" -module-cache-path build/ModuleCache -module-name Lumen Lumen/*.swift -o "$app/Contents/MacOS/Lumen"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Lumen</string>
 <key>CFBundleIdentifier</key><string>dev.webbe.LumenMac</string>
+<key>CFBundleIconFile</key><string>Lumen.icns</string>
 <key>CFBundleName</key><string>Lumen</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
