@@ -1,8 +1,8 @@
 import XCTest
 @testable import Lumen
 
-final class LaunchTests: XCTestCase {
-    func testWorkspaceCanBeCreated() {
-        _ = WorkspaceView()
+final class ManuscriptTests: XCTestCase {
+    @MainActor func testManuscriptWorkflow() throws {
+        try ManuscriptChecks.run()
     }
 }

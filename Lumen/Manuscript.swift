@@ -1,0 +1,127 @@
+import Foundation
+
+struct Sheet: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var file = UUID()
+}
+
+struct Chapter: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var sheets: [Sheet]
+}
+
+struct Manuscript: Codable, Equatable {
+    var version = 1
+    var id = UUID()
+    var title: String
+    var chapters: [Chapter]
+}
+
+enum ManuscriptError: LocalizedError {
+    case changed, unavailable, invalid, exists, busy
+
+    var errorDescription: String? {
+        switch self {
+        case .changed: return "This file changed elsewhere. Lumen kept your version in local recovery."
+        case .unavailable: return "This file is waiting for iCloud to download it. Reconnect or choose Keep Downloaded in Finder."
+        case .invalid: return "This folder contains an unsupported or incomplete Lumen manuscript."
+        case .exists: return "Choose a new folder name for this manuscript."
+        case .busy: return "This manuscript is already open in another Lumen window."
+        }
+    }
+}
+
+struct ProjectFiles {
+    let root: URL
+    var manifest: URL { root.appending(path: "Manuscript.json") }
+    func sheet(_ item: Sheet) -> URL { root.appending(path: "Sheets/\(item.file.uuidString).md") }
+    func note(_ chapter: UUID) -> URL { root.appending(path: "Notes/\(chapter.uuidString).md") }
+
+    func read(_ url: URL) throws -> Data? {
+        try coordinated(url, writing: false) { location in
+            if let values = try? location.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
+               values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                try FileManager.default.startDownloadingUbiquitousItem(at: location)
+                throw ManuscriptError.unavailable
+            }
+            do { return try Data(contentsOf: location) }
+            catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return nil }
+        }
+    }
+
+    func write(_ bytes: Data, to url: URL, replacing expected: Data?) throws {
+        try coordinated(url, writing: true) { location in
+            let old: Data?
+            do { old = try Data(contentsOf: location) }
+            catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { old = nil }
+            if old == bytes { return }
+            guard old == expected else {
+                try Self.recover(bytes, named: location.lastPathComponent, project: root.lastPathComponent)
+                throw ManuscriptError.changed
+            }
+            try bytes.write(to: location, options: .atomic)
+        }
+    }
+
+    private func coordinated<T>(_ url: URL, writing: Bool, action: (URL) throws -> T) throws -> T {
+        var failure: NSError?
+        var result: Result<T, Error>?
+        let coordinator = NSFileCoordinator()
+        let access: (URL) -> Void = { location in result = Result { try action(location) } }
+        if writing { coordinator.coordinate(writingItemAt: url, options: [], error: &failure, byAccessor: access) }
+        else { coordinator.coordinate(readingItemAt: url, options: [], error: &failure, byAccessor: access) }
+        if let failure { throw failure }
+        guard let result else { throw ManuscriptError.unavailable }
+        return try result.get()
+    }
+
+    static var recoveryFolder: URL { URL.applicationSupportDirectory.appending(path: "Lumen/Recovery") }
+
+    @discardableResult
+    static func recover(_ bytes: Data, named: String, project: String) throws -> URL {
+        let folder = recoveryFolder.appending(path: project)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let location = folder.appending(path: "\(UUID().uuidString)-\(named)")
+        try bytes.write(to: location, options: .atomic)
+        return location
+    }
+
+    func load() throws -> (Manuscript, Data) {
+        guard let bytes = try read(manifest) else { throw ManuscriptError.invalid }
+        let book = try JSONDecoder().decode(Manuscript.self, from: bytes)
+        let sheets = book.chapters.flatMap(\.sheets)
+        guard book.version == 1, !book.chapters.isEmpty, book.chapters.allSatisfy({ !$0.sheets.isEmpty }),
+              Set(book.chapters.map(\.id)).count == book.chapters.count,
+              Set(sheets.map(\.id)).count == sheets.count, Set(sheets.map(\.file)).count == sheets.count
+        else { throw ManuscriptError.invalid }
+        return (book, bytes)
+    }
+
+    @discardableResult
+    func save(_ book: Manuscript, replacing previous: Data?) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let bytes = try encoder.encode(book)
+        try write(bytes, to: manifest, replacing: previous)
+        return bytes
+    }
+
+    func create() throws {
+        guard !FileManager.default.fileExists(atPath: root.path) else { throw ManuscriptError.exists }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        for name in ["Sheets", "Notes"] {
+            try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: false)
+        }
+        let first = Sheet(title: "Opening")
+        let chapter = Chapter(title: "Chapter One", sheets: [first])
+        try write(Data(), to: sheet(first), replacing: nil)
+        try save(Manuscript(title: root.lastPathComponent, chapters: [chapter]), replacing: nil)
+    }
+
+    func readText(_ item: Sheet) throws -> String {
+        guard let data = try read(sheet(item)), let text = String(data: data, encoding: .utf8) else { throw ManuscriptError.invalid }
+        return text
+    }
+}

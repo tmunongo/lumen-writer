@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eu
+sdk="$(xcrun --sdk macosx --show-sdk-path)"
+# The standalone 27.x tools omit SwiftUI's State macro plugin. Use the bundled 26 SDK when available.
+if [[ "$sdk" == /Library/Developer/CommandLineTools/* && -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+    sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+fi
+echo "$sdk"
