@@ -43,6 +43,13 @@ struct ManuscriptCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("New Manuscript…") { model?.chooseProject(new: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Open Manuscript…") { model?.chooseProject(new: false) }.keyboardShortcut("o")
+            Menu("Export") {
+                Button("Chapter as Markdown…") { model?.export(pdf: false, wholeBook: false) }
+                Button("Chapter as Reading PDF…") { model?.export(pdf: true, wholeBook: false) }
+                Divider()
+                Button("Manuscript as Markdown…") { model?.export(pdf: false, wholeBook: true) }
+                Button("Manuscript as Reading PDF…") { model?.export(pdf: true, wholeBook: true) }
+            }.disabled(model?.book == nil)
             Button("Import Markdown…") { model?.importDrafts() }.disabled(model?.book == nil)
         }
         CommandMenu("Manuscript") {

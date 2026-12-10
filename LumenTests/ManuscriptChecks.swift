@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 #if !LUMEN_CHECK
 @testable import Lumen
 #endif
@@ -39,6 +40,13 @@ enum ManuscriptChecks {
         try expect(model.sources.count == 1 && model.sources[0].uses.count == 2, "One source can serve two chapters")
         try expect(model.sources[0].uses.first(where: { $0.chapter == firstChapter })?.takeaway == "Why it matters here.", "Private takeaway preserved")
         try expect(Source.id(at: 4, in: source.marker) == source.id, "Citation returns to exact source")
+        model.edit("Evidence " + source.marker + " supports this. " + source.marker + "\n" + String(repeating: "This is a reading paragraph.\n", count: 140))
+        try model.flush()
+        let compiled = try CompiledManuscript(book: disk.load().0, files: disk, chapterID: nil)
+        try expect(compiled.markdown.contains("[^lumen-1]: A. Writer, Field Journal, p. 12"), "Portable footnote definition")
+        try expect(!compiled.markdown.contains("different reason") && !compiled.markdown.contains(source.marker), "Research stays private")
+        let document = PDFDocument(data: try compiled.pdf(title: "Manuscript"))
+        try expect((document?.pageCount ?? 0) > 1 && document?.string?.contains("Source notes") == true, "PDF paginated and notes included")
         try expect(try disk.load().0.chapters.count == 2, "New chapter persisted")
     }
 }
