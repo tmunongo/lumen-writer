@@ -14,6 +14,7 @@ struct ReadingCopy {
     let sections: [ReadingSection]
     let headings: [(range: NSRange, level: Int)]
     let chapterStarts: [UUID: Int]
+    let citations: [ChapterCitations]
 
     init(book: Manuscript, read: (Sheet) throws -> String) throws {
         let output = NSMutableString(capacity: 4096)
@@ -45,6 +46,7 @@ struct ReadingCopy {
         self.sections = sections
         self.headings = headings
         chapterStarts = starts
+        citations = ChapterCitations.index(book: book, sections: sections)
     }
 
     func anchor(for selection: NSRange) -> PassageAnchor? {
@@ -59,6 +61,7 @@ struct PassageAnchor: Codable, Equatable {
     let sheetID: UUID
     let backingID: UUID?
     let quote: String
+    let repeatedAtCapture: Bool?
     let before: String
     let after: String
 
@@ -69,6 +72,8 @@ struct PassageAnchor: Codable, Equatable {
         self.sheetID = sheetID
         self.backingID = backingID
         self.quote = quote
+        repeatedAtCapture = text[..<span.lowerBound].range(of: quote, options: .literal) != nil
+            || text[span.upperBound...].range(of: quote, options: .literal) != nil
         before = String(text[..<span.lowerBound].suffix(48))
         after = String(text[span.upperBound...].prefix(48))
     }
@@ -107,7 +112,11 @@ struct PassageAnchor: Codable, Equatable {
         let original = sheets.first { $0.id == sheetID }
         if let original, original.file == backingID {
             let candidates = matches(in: try read(original), sheet: original.id)
-            if !candidates.isEmpty { return best(candidates) }
+            if !candidates.isEmpty {
+                guard let found = best(candidates) else { return nil }
+                if repeatedAtCapture == true && found.evidence < min(6, before.count + after.count) { return nil }
+                return found
+            }
         }
         // A split changes the backing file. Either half can now contain the same quotation.
         var candidates: [Match] = []
@@ -162,6 +171,7 @@ extension Workspace {
             try flush()
             rememberPosition()
             reading = true
+            queueRefresh(nil)
         }
     }
 
@@ -196,6 +206,20 @@ extension Workspace {
         editingNote = note
         caret = target.range
         readerReturnSelection = target.range
+        reading = false
+    }
+
+    func draftWithSource(_ id: UUID, chapterID: UUID) throws {
+        try flush()
+        guard let chapter = book?.chapters.first(where: { $0.id == chapterID }),
+              let target = chapter.sheets.first(where: { $0.id == selected }) ?? chapter.sheets.first,
+              sources.contains(where: { $0.id == id }) else { throw CheckInput("This source or chapter changed. Reopen the read-through.") }
+        select(target.id)
+        guard selected == target.id, editable else { throw ManuscriptError.unavailable }
+        if focus { toggleFocus() }
+        revising = false
+        highlightedSource = id
+        inspector = true
         reading = false
     }
 

@@ -64,6 +64,7 @@ extension Workspace {
         guard let files, let existing = book else { return }
         var candidates = changed
         candidates.insert(files.manifest)
+        if reading || editingNote != nil { candidates.insert(files.revisionFile) }
         if let sheet { candidates.insert(files.sheet(sheet)) }
         if let chapter { candidates.insert(files.note(chapter.id)) }
         for url in candidates { try archiveConflicts(at: url, files: files) }

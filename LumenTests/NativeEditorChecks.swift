@@ -86,6 +86,29 @@ enum NativeEditorChecks {
         model.toggleFocus(); window.setContentSize(NSSize(width: 740, height: 540)); spin(0.12)
         try capture(window, name: "focus-narrow")
 
+        window.appearance = NSAppearance(named: .aqua)
+        window.setContentSize(NSSize(width: 1120, height: 700))
+        try model.changeBook { book, _ in book.title = "The Working Coast" }
+        let marked = (prose as NSString).range(of: "The stones below the waterline are pale, almost silver")
+        let originalSheet = try ReadThroughChecks.require(model.sheet, "Missing draft")
+        let anchor = try ReadThroughChecks.require(PassageAnchor(sheetID: originalSheet.id, backingID: originalSheet.file, text: prose, range: marked), "Missing native selection")
+        try model.markPassage(anchor, comment: "Check this against the harbour notebook.", chapter: "Along the seawall")
+        model.openReadThrough()
+        let deadlineForReader = Date().addingTimeInterval(5)
+        while readingPaper(in: window.attachedSheet?.contentView) == nil && Date() < deadlineForReader { spin(0.05) }
+        guard let readerWindow = window.attachedSheet, let paper = readingPaper(in: readerWindow.contentView) else { throw CheckFailure("Read-through did not mount in the manuscript window") }
+        try ManuscriptChecks.expect(!paper.isEditable && paper.string.contains("The mark on the wall"), "Native reading copy is selectable and read-only")
+        spin(0.4)
+        let badge = paper.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == model.revisionNotes.first?.id.uuidString }
+        try ReadThroughChecks.require(badge, "Missing actionable revision note in the reader margin").performClick(nil)
+        spin(0.3)
+        try capture(readerWindow, name: "read-through")
+        try model.jumpToNote(model.revisionNotes[0])
+        let deadlineForEditor = Date().addingTimeInterval(3)
+        while (window.attachedSheet != nil || model.editor.view?.selectedRange() != marked) && Date() < deadlineForEditor { spin(0.04) }
+        try ManuscriptChecks.expect(window.attachedSheet == nil && model.editor.view?.selectedRange() == marked, "Closing read-through selects exact draft passage")
+        try model.resolveNote(model.revisionNotes[0].id)
+
         let long = Array(repeating: "The tide rose at noon.", count: 5_000).joined(separator: "\n")
         model.edit(long); spin(0.35)
         guard let active = model.editor.view else { throw CheckFailure("Long chapter lost its editor") }
@@ -97,6 +120,15 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(model.text.hasSuffix(" End."), "Editing a 25,000-word chapter")
         print("Native insert into 25,000 words: \(Int(elapsed * 1000)) ms")
         try model.flush()
+    }
+
+    @MainActor private static func readingPaper(in view: NSView?) -> NSTextView? {
+        guard let view else { return nil }
+        if let text = view as? NSTextView, text.identifier?.rawValue == "read-through-paper" { return text }
+        for child in view.subviews {
+            if let found = readingPaper(in: child) { return found }
+        }
+        return nil
     }
 
     @MainActor private static func spin(_ seconds: TimeInterval) {

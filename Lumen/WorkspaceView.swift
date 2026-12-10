@@ -59,7 +59,11 @@ struct WorkspaceView: View {
             }
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
-        .sheet(isPresented: $model.reading, onDismiss: model.finishReadThrough) { ReadingView(model: model) }
+        .sheet(isPresented: $model.reading, onDismiss: model.finishReadThrough) {
+            let window = model.editor.view?.window?.contentLayoutRect.size ?? CGSize(width: 960, height: 680)
+            ReadingView(model: model)
+                .frame(width: min(980, max(600, window.width - 44)), height: min(740, max(360, window.height - 52)))
+        }
         .sheet(item: $model.naming) { action in
             NameForm(action: action) { title in
                 model.attempt {

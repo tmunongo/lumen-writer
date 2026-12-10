@@ -206,16 +206,19 @@ enum MarkdownStyle {
         (#"(\[)([^\]\n]+)(\]\([^)\n]+\))"#, "link")
     ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
 
-    static func apply(to storage: NSTextStorage, range: NSRange, selection: NSRange, size: CGFloat) {
+    static func apply(to storage: NSTextStorage, range: NSRange, selection: NSRange, size: CGFloat, readingFace: NSFont? = nil) {
+        let fonts = NSFontManager.shared
         for (regex, kind) in patterns {
             for match in regex.matches(in: storage.string, range: range) {
                 let body = match.range(at: 2)
                 switch kind {
                 case "heading":
                     let level = match.range(at: 1).length - 1
-                    storage.addAttribute(.font, value: NSFont.systemFont(ofSize: size + CGFloat(max(2, 12 - level * 2)), weight: .semibold), range: body)
-                case "bold": storage.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: size), range: body)
-                case "italic": storage.addAttribute(.font, value: NSFontManager.shared.convert(.systemFont(ofSize: size), toHaveTrait: .italicFontMask), range: body)
+                    let heading = readingFace.map { fonts.convert(fonts.convert($0, toHaveTrait: .boldFontMask), toSize: size + CGFloat(max(0, 5 - level))) }
+                        ?? NSFont.systemFont(ofSize: size + CGFloat(max(2, 12 - level * 2)), weight: .semibold)
+                    storage.addAttribute(.font, value: heading, range: body)
+                case "bold": storage.addAttribute(.font, value: readingFace.map { fonts.convert($0, toHaveTrait: .boldFontMask) } ?? NSFont.boldSystemFont(ofSize: size), range: body)
+                case "italic": storage.addAttribute(.font, value: fonts.convert(readingFace ?? .systemFont(ofSize: size), toHaveTrait: .italicFontMask), range: body)
                 case "quote": storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: body)
                 default: storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: body)
                 }

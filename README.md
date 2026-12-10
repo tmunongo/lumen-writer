@@ -24,9 +24,17 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 5. Use **Focus Writing** for drafting. **Revise Sheet** runs an optional English-language pass for long sentences, repeated wording and common adverbs. Selecting a finding selects that passage in the editor.
 6. Use **File → Export** to compile the current chapter or entire manuscript as Markdown or a reading PDF. Attributions follow citation order. Chapter notes and personal takeaways stay in the project.
 
+## Read and revise the whole manuscript
+
+Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Mark Passage** to leave a private revision note. **Notes → Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
+
+Open **Sources** in the reader to check your evidence chapter by chapter. **Cited** shows each use and jumps to its location. **Uncited** shows saved research that has yet to appear in that chapter. **Open in Chapter** takes you to the draft with that source open in the research margin.
+
+![A private revision mark in Lumen’s continuous read-through](docs/read-through.png)
+
 ## Files and recovery
 
-`Manuscript.json` records chapter order, titles and research. `Sheets/` holds UTF-8 Markdown and `Notes/` holds private chapter notes. IDs keep references intact when titles change. Splitting publishes both halves together and retains the original backing file. Copy the entire folder to make an independent backup.
+`Manuscript.json` records chapter order, titles and research. `Sheets/` holds UTF-8 Markdown and `Notes/` holds private chapter notes. Private passage notes are stored separately in `Revision Notes.json` when the first note is saved. The file travels with the manuscript and stays out of exports. IDs keep references intact when titles change. Splitting publishes both halves together and retains the original backing file. Copy the entire folder to make an independent backup.
 
 Lumen checks the expected file contents before it saves. Conflicting drafts or chapter orders are preserved in **Manuscript → Open Recovery Folder**. The current disk version remains in the project. Compare the recovered file with that version before restoring any text or ordering. Use **Reload from Disk** to open the current version.
 

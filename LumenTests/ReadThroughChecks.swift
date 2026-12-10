@@ -12,17 +12,28 @@ enum ReadThroughChecks {
         try model.openProject(folder, create: true, recordRecent: false)
         let files = try require(model.files, "Missing test project")
         let first = try require(model.sheet, "Missing first sheet")
+        var source = Source()
+        source.title = "Harbour log"; source.excerpt = "High tide at dawn."
+        try model.keep(source, takeaway: "Compare the two observations.")
         let quote = "The tide changes."
-        let prose = "🌊\nAt sunrise: \(quote)\nAt dusk: \(quote) Slowly this time."
+        let prose = "🌊\nAt sunrise: \(quote)\nAt dusk: \(quote) Slowly this time. " + source.marker(number: 1) + "\nLater: " + source.marker
         model.edit(prose)
         let pending = (prose as NSString).range(of: quote, options: .backwards)
         try model.add(chapter: true, title: "The outer harbour")
+        try model.keep(model.sources[0], takeaway: "Check whether the tide explains the delay.")
         model.edit("Across the channel the ferries waited.")
         model.openReadThrough()
         let book = try files.load().0
         let copy = try ReadingCopy(book: book, read: files.readText)
         try ManuscriptChecks.expect(copy.sections.map(\.sheet.id) == book.chapters.flatMap(\.sheets).map(\.id), "Read-through follows manuscript order")
         try ManuscriptChecks.expect(copy.string.contains("the ferries waited"), "Opening read-through flushes unsaved prose")
+        let cited = try require(copy.citations.first?.entries.first, "Missing chapter sources")
+        try ManuscriptChecks.expect(cited.places.count == 2, "Citations include current and older marker formats")
+        try ManuscriptChecks.expect((copy.string as NSString).substring(with: cited.places[0].range) == source.marker(number: 1), "Evidence jumps to exact manuscript marker")
+        try ManuscriptChecks.expect(copy.citations[1].entries.first?.places.isEmpty == true, "A source cited elsewhere is still uncited here")
+        try model.draftWithSource(source.id, chapterID: book.chapters[1].id)
+        try ManuscriptChecks.expect(model.chapter?.id == book.chapters[1].id && model.highlightedSource == source.id && model.inspector, "Unused source opens in the right chapter")
+        model.openReadThrough()
         let body = copy.sections[0].bodyRange
         let range = NSRange(location: body.location + pending.location, length: pending.length)
         let anchor = try require(copy.anchor(for: range), "Unable to anchor selected sentence")
@@ -46,6 +57,10 @@ enum ReadThroughChecks {
         model.edit("New wording replaces the marked passage.")
         try model.flush()
         try ManuscriptChecks.expect(files.readRevisionNotes().0 == [note], "Editing prose preserves the saved note and quote")
+        do {
+            try model.jumpToNote(note)
+            throw CheckFailure("An unrelated occurrence must not receive a deleted passage’s note")
+        } catch is CheckInput { }
         try model.resolveNote(note.id)
         try ManuscriptChecks.expect(files.readRevisionNotes().0.isEmpty, "Resolving a note persists")
 
