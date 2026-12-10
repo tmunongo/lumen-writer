@@ -75,10 +75,17 @@ final class WritingTextView: NSTextView {
     private func replace(_ edit: WritingFormat.Edit, name: String) {
         resetTypingFormat()
         breakUndoCoalescing()
+        // AppKit can keep the implicit event group open across typing and a menu command.
+        // Close that group so a single Undo affects only this formatting operation.
+        let history = undoManager
+        if let history, history.groupsByEvent, history.groupingLevel == 1 {
+            history.endUndoGrouping()
+            history.beginUndoGrouping()
+        }
         super.insertText(edit.replacement, replacementRange: edit.range)
         setSelectedRange(edit.selection)
         breakUndoCoalescing()
-        undoManager?.setActionName(name)
+        history?.setActionName(name)
     }
 
     override func setMarkedText(_ value: Any, selectedRange: NSRange, replacementRange: NSRange) {

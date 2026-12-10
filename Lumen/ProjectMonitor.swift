@@ -69,10 +69,12 @@ extension Workspace {
         if let chapter { candidates.insert(files.note(chapter.id)) }
         for url in candidates { try archiveConflicts(at: url, files: files) }
         if changed.isEmpty || changed.contains(files.revisionFile) {
-            let latest = try files.readRevisionNotes().0
-            if latest != revisionNotes { revisionNotes = latest }
-            if let editingNote, latest.first(where: { $0.id == editingNote.id }) != editingNote {
-                self.editingNote = latest.first { $0.id == editingNote.id }
+            attempt {
+                let latest = try files.readRevisionNotes().0
+                if latest != revisionNotes { revisionNotes = latest }
+                if let editingNote, latest.first(where: { $0.id == editingNote.id }) != editingNote {
+                    self.editingNote = latest.first { $0.id == editingNote.id }
+                }
             }
         }
         let (next, bytes) = try files.load()

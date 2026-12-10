@@ -133,24 +133,27 @@ struct ManuscriptEditor: NSViewRepresentable {
         var marks: [(note: RevisionNote, range: NSRange)] = []
         private var markupTask: Task<Void, Never>?
 
-        func updateMarks(in editor: NSTextView) {
+        func updateMarks(in editor: NSTextView, afterTyping: Bool = false) {
             markupTask?.cancel()
-            let sheet = parent.sheet
-            marks = parent.comments.compactMap { note in
-                guard let match = try? note.anchor.locate(in: [sheet], read: { _ in editor.string }) else { return nil }
-                return (note, match.range)
-            }
-        }
-
-        private func scheduleMarks(in editor: NSTextView) {
-            guard !parent.comments.isEmpty else { return }
-            markupTask?.cancel()
+            if !afterTyping { marks = [] }
+            let notes = parent.comments
+            guard !notes.isEmpty else { return }
+            let sheet = parent.sheet, text = editor.string
             markupTask = Task { @MainActor [weak self, weak editor] in
-                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-                guard let self, let editor, !editor.hasMarkedText() else { return }
+                if afterTyping {
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                }
+                let worker = Task.detached(priority: .utility) {
+                    notes.compactMap { note -> (note: RevisionNote, range: NSRange)? in
+                        guard !Task.isCancelled, let match = try? note.anchor.locate(in: [sheet], read: { _ in text }) else { return nil }
+                        return (note, match.range)
+                    }
+                }
+                let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, let self, let editor, !editor.hasMarkedText(), editor.string == text else { return }
                 let previous = marks.map(\.range)
-                updateMarks(in: editor)
-                restyle(editor, ranges: previous + marks.map(\.range))
+                marks = result
+                restyle(editor, ranges: previous + result.map(\.range))
             }
         }
         let undo = UndoManager()
@@ -205,7 +208,7 @@ struct ManuscriptEditor: NSViewRepresentable {
             guard !editor.hasMarkedText() else { return }
             restyle(editor, ranges: [pendingEdit, editor.selectedRange()].compactMap { $0 })
             pendingEdit = nil
-            scheduleMarks(in: editor)
+            updateMarks(in: editor, afterTyping: true)
             (editor as? WritingTextView)?.reportEmphasis()
         }
 
