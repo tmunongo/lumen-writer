@@ -50,16 +50,21 @@ struct WorkspaceView: View {
             }
         }
         .background(WindowLifetime(model: model).frame(width: 0, height: 0))
-        .focusedSceneValue(\.manuscript, model)
+        .focusedSceneValue(\.manuscript, model.outlining ? nil : model)
         .onAppear { if !restored { restored = true; if model.book == nil { model.restore(bookmark) } } }
         .onChange(of: model.book?.id) { _, _ in bookmark = model.bookmark() }
         .onDisappear { model.attempt { try model.flush() }; model.rememberPosition() }
-        .alert("Manuscript", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("Manuscript", isPresented: Binding(get: { !model.outlining && model.message != nil }, set: { if !$0 { model.message = nil } })) {
             if model.message?.localizedCaseInsensitiveContains("recovery") == true {
                 Button("Open Recovery Folder") { model.openRecovery(); model.message = nil }
             }
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
+        .sheet(isPresented: $model.outlining, onDismiss: model.editor.focus) {
+            let window = model.editor.view?.window?.contentLayoutRect.size ?? CGSize(width: 960, height: 680)
+            OutlineView(model: model)
+                .frame(width: min(850, max(520, window.width - 44)), height: min(720, max(340, window.height - 52)))
+        }
         .sheet(isPresented: $model.reading, onDismiss: model.finishReadThrough) {
             let window = model.editor.view?.window?.contentLayoutRect.size ?? CGSize(width: 960, height: 680)
             ReadingView(model: model)
@@ -183,6 +188,10 @@ struct WorkspaceView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            Button { model.openOutline() } label: {
+                Label("Manuscript Outline", systemImage: "list.bullet.indent").frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.borderless).padding(.horizontal, 14).padding(.top, 12)
+                .help("Plan chapters and sheets").accessibilityIdentifier("show-manuscript-outline")
             TextField("Search manuscript", text: $model.search)
                 .textFieldStyle(.roundedBorder).padding([.horizontal, .top], 10)
                 .onChange(of: model.search) { _, _ in model.runSearch() }
@@ -247,17 +256,26 @@ private struct SidebarRow: View {
     }
 }
 
+struct ManuscriptReorder: ViewModifier {
+    let model: Workspace
+    let id: UUID
+
+    func body(content: Content) -> some View {
+        content.contentShape(Rectangle()).draggable(id.uuidString)
+            .dropDestination(for: String.self) { values, _ in
+                guard let value = values.first, let source = UUID(uuidString: value) else { return false }
+                return model.drop(source, onto: id)
+            }
+    }
+}
+
 private struct RowActions: ViewModifier {
     let model: Workspace
     let id: UUID
     let title: String
     @Binding var naming: Naming?
     func body(content: Content) -> some View {
-        content.draggable(id.uuidString)
-            .dropDestination(for: String.self) { values, _ in
-                guard let value = values.first, let source = UUID(uuidString: value) else { return false }
-                return model.drop(source, before: id)
-            }
+        content.modifier(ManuscriptReorder(model: model, id: id))
             .contextMenu {
                 Button("Rename…") { naming = .rename(id, title) }
                 Button("Move Up") { model.attempt { try model.reorder(id, by: -1) } }

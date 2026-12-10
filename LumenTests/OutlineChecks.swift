@@ -34,6 +34,8 @@ enum OutlineChecks {
         try workspace.rename(planned.id, title: "Spring tides")
         try workspace.reorder(planned.id, by: -1)
         try workspace.reorder(second.id, by: -1)
+        try ManuscriptChecks.expect(!workspace.drop(planned.id, onto: chapter.id), "A sheet cannot displace a chapter")
+        try ManuscriptChecks.expect(workspace.drop(chapter.id, onto: second.id) && workspace.drop(second.id, onto: chapter.id), "The outline and sidebar share drag reordering")
         let book = try disk.load().0
         try ManuscriptChecks.expect(book.chapters[0].id == second.id && book.chapters[0].sheets[0].id == planned.id && workspace.synopsis(for: .sheet(planned.id)) == "Compare spring tides.", "Renaming and rearranging retain the same outline entries")
         let reading = try ReadingCopy(book: book, read: disk.readText)
@@ -53,6 +55,12 @@ enum OutlineChecks {
             throw CheckFailure("Concurrent edits to the same synopsis must be detected")
         } catch is CheckInput { }
         try ManuscriptChecks.expect(workspace.synopsis(for: .sheet(sheet.id)) == "Another Mac edited this.", "An independent edit merges and a competing edit preserves the saved text")
+        let (beforeRefresh, previousBytes) = try disk.readOutline()
+        var synced = beforeRefresh
+        synced[OutlineTarget.sheet(planned.id).key] = "A newly synced plan."
+        try disk.write(JSONEncoder().encode(synced), to: disk.outlineFile, replacing: previousBytes)
+        try workspace.refresh([disk.outlineFile])
+        try ManuscriptChecks.expect(workspace.synopsis(for: .sheet(planned.id)) == "A newly synced plan.", "An open outline reflects edits delivered by the project monitor")
         workspace.openDraftFromOutline(planned.id)
         try ManuscriptChecks.expect(!workspace.outlining && workspace.selected == planned.id && workspace.text.isEmpty, "A planned sheet opens directly for drafting")
         try workspace.openProject(temp.appending(path: "Other"), create: true, recordRecent: false)

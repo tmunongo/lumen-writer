@@ -284,7 +284,7 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func drop(_ source: UUID, before target: UUID) -> Bool {
+    func drop(_ source: UUID, onto target: UUID) -> Bool {
         guard source != target, let book else { return false }
         func delta(_ ids: [UUID]) -> Int? {
             guard let a = ids.firstIndex(of: source), let b = ids.firstIndex(of: target) else { return nil }
@@ -292,7 +292,7 @@ final class Workspace: ObservableObject {
         }
         let isChapter = delta(book.chapters.map(\.id)) != nil
         guard isChapter || book.chapters.contains(where: { delta($0.sheets.map(\.id)) != nil }) else { return false }
-        attempt {
+        do {
             try changeBook { book, _ in
                 if isChapter, let a = book.chapters.firstIndex(where: { $0.id == source }), let b = book.chapters.firstIndex(where: { $0.id == target }) {
                     let move = book.chapters.remove(at: a)
@@ -308,8 +308,11 @@ final class Workspace: ObservableObject {
                     }
                 }
             }
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
         }
-        return true
     }
 
     func importDrafts() {
