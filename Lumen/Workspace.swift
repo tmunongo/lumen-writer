@@ -23,6 +23,10 @@ final class Workspace: ObservableObject {
     var returnRange: NSRange?
     @Published var inspector = false
     @Published var revising = false
+    @Published var reading = false
+    @Published var revisionNotes: [RevisionNote] = []
+    @Published var editingNote: RevisionNote?
+    var readerReturnSelection: NSRange?
     @Published var wordCount = 0
     var countTask: Task<Void, Never>?
     @Published var search = ""
@@ -99,6 +103,7 @@ final class Workspace: ObservableObject {
             refreshTask?.cancel(); changedFiles.removeAll()
             scope?.stopAccessingSecurityScopedResource()
             scope = access ? url : nil
+            reading = false; revisionNotes = []; editingNote = nil; readerReturnSelection = nil
             files = disk
             book = loaded
             manifestBytes = bytes
@@ -133,6 +138,7 @@ final class Workspace: ObservableObject {
         guard let files, let target = book?.chapters.flatMap(\.sheets).first(where: { $0.id == id }) else { return }
         do { try flush() } catch { message = error.localizedDescription; return }
         rememberPosition()
+        if selected != id { editingNote = nil }
         selected = id
         caret = NSRange(location: UserDefaults.standard.integer(forKey: "caret-\(id)"), length: 0)
         do {

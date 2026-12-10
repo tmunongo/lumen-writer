@@ -59,6 +59,8 @@ struct ManuscriptCommands: Commands {
             Button("Split at Caret…") { model?.naming = .split }.keyboardShortcut("k", modifiers: [.command, .shift])
                 .disabled(model?.editable != true)
             Divider()
+            Button("Read Through Manuscript…") { model?.openReadThrough() }
+                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model?.book == nil)
             Button("Focus Writing") { model?.toggleFocus() }.keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Chapter Research") {
                 model?.showInspector(revision: false)

@@ -1,0 +1,246 @@
+import AppKit
+import SwiftUI
+
+struct ReadingView: View {
+    @ObservedObject var model: Workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var copy: ReadingCopy?
+    @State private var failure: String?
+    @State private var notice: String?
+    @State private var attempt = 0
+    @State private var selection = NSRange(location: 0, length: 0)
+    @State private var composing: PassageAnchor?
+    @State private var comment = ""
+    @State private var showNotes = false
+    @State private var source: Source?
+    @StateObject private var reader = EditorHandle()
+    @FocusState private var typingNote: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Label("Read-through", systemImage: "book.pages")
+                    .font(.headline)
+                Spacer()
+                if let copy, let book = model.book {
+                    Menu("Chapters") {
+                        ForEach(book.chapters) { chapter in
+                            Button(chapter.title) {
+                                if let start = copy.chapterStarts[chapter.id] { reader.select(NSRange(location: start, length: 0)) }
+                            }
+                        }
+                    }.fixedSize().disabled(composing != nil)
+                    Toggle(isOn: $showNotes) {
+                        Label("Notes (\(model.revisionNotes.count))", systemImage: "note.text")
+                    }.toggleStyle(.button).help("Show revision notes")
+                }
+                Button("Done") { dismiss() }.disabled(composing != nil)
+                    .keyboardShortcut(.cancelAction)
+            }.padding(.horizontal, 18).padding(.vertical, 12)
+            Divider()
+            if let copy {
+                HStack(spacing: 0) {
+                    ReadingPaper(copy: copy, notes: model.revisionNotes, handle: reader, didSelect: { selection = $0 }) { id in
+                        if let item = model.sources.first(where: { $0.id == id }) { source = item }
+                        else { notice = "This excerpt is missing from the manuscript." }
+                    }
+                    if showNotes {
+                        Divider()
+                        notesPane.frame(width: 220)
+                    }
+                }
+                Divider()
+                if let anchor = composing {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(anchor.displayQuote).lineLimit(2).font(.callout).foregroundStyle(.secondary)
+                        TextField("What needs to change?", text: $comment, axis: .vertical)
+                            .lineLimit(1...4).focused($typingNote).accessibilityLabel("Revision note")
+                        HStack {
+                            Spacer()
+                            Button("Cancel") { composing = nil; reader.focus() }
+                            Button("Save Note") {
+                                do {
+                                    guard let chapter = copy.sections.first(where: { $0.sheet.id == anchor.sheetID })?.chapter else { return }
+                                    try model.markPassage(anchor, comment: comment, chapter: chapter.title)
+                                    composing = nil; showNotes = true; reader.focus()
+                                } catch { notice = error.localizedDescription }
+                            }.keyboardShortcut(.return, modifiers: .command)
+                            .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }.padding(14)
+                } else {
+                    HStack {
+                        Text("Select a passage to leave a revision note.").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Mark Passage…") {
+                            composing = copy.anchor(for: selection)
+                            comment = ""
+                            typingNote = true
+                        }.keyboardShortcut("m", modifiers: [.command, .shift])
+                        .disabled(copy.anchor(for: selection) == nil)
+                    }.padding(.horizontal, 18).padding(.vertical, 10)
+                }
+            } else if let failure {
+                ContentUnavailableView {
+                    Label("Couldn’t open the read-through", systemImage: "book.closed")
+                } description: { Text(failure) } actions: { Button("Try Again") { attempt += 1 } }
+            } else {
+                ProgressView("Preparing manuscript…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 610, idealWidth: 900, minHeight: 380, idealHeight: 600)
+        .interactiveDismissDisabled(composing != nil)
+        .task(id: attempt) { await load() }
+        .alert("Read-through", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK") { notice = nil }
+        } message: { Text(notice ?? "") }
+        .sheet(item: $source) { excerpt in
+            VStack(alignment: .leading, spacing: 14) {
+                Text(excerpt.title).font(.title2.bold())
+                if !excerpt.excerpt.isEmpty { Text(excerpt.excerpt).font(.system(.body, design: .serif)).textSelection(.enabled) }
+                Text(excerpt.attribution).foregroundStyle(.secondary).textSelection(.enabled)
+                HStack {
+                    if let url = excerpt.webURL { Link("Open Original", destination: url) }
+                    Spacer()
+                    Button("Done") { source = nil }.keyboardShortcut(.defaultAction)
+                }
+            }.padding(24).frame(width: 400)
+        }
+    }
+
+    private var notesPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Revision notes").font(.headline)
+                if model.revisionNotes.isEmpty { Text("No open notes.").foregroundStyle(.secondary) }
+                ForEach(model.revisionNotes) { note in
+                    VStack(alignment: .leading, spacing: 6) {
+                        let chapter = model.book?.chapters.first { $0.sheets.contains { $0.id == note.anchor.sheetID } }
+                        Text(chapter?.title ?? note.originalChapter).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(note.anchor.displayQuote).font(.system(.callout, design: .serif)).lineLimit(3).textSelection(.enabled)
+                        Text(note.comment).textSelection(.enabled)
+                        HStack {
+                            Button("Revise in Draft") { do { try model.jumpToNote(note) } catch { notice = error.localizedDescription } }
+                            Menu {
+                                Button("Mark Resolved") { do { try model.resolveNote(note.id) } catch { notice = error.localizedDescription } }
+                            } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Revision note actions")
+                        }.controlSize(.small).disabled(composing != nil)
+                    }
+                    Divider()
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }.background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func load() async {
+        guard let files = model.files, let project = model.book?.id else { return }
+        failure = nil
+        let worker = Task.detached(priority: .userInitiated) {
+            let (book, _) = try files.load()
+            guard book.id == project else { throw ManuscriptError.invalid }
+            return try (ReadingCopy(book: book, read: files.readText), files.readRevisionNotes().0)
+        }
+        do {
+            let (snapshot, notes) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, model.book?.id == project else { return }
+            copy = snapshot; model.revisionNotes = notes
+        } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+    }
+}
+
+private final class PaperTextView: NSTextView {
+    override func setFrameSize(_ next: NSSize) {
+        super.setFrameSize(next)
+        let inset = NSSize(width: max(28, (next.width - 565) / 2), height: 30)
+        if textContainerInset != inset { textContainerInset = inset }
+    }
+}
+
+private struct ReadingPaper: NSViewRepresentable {
+    let copy: ReadingCopy
+    let notes: [RevisionNote]
+    let handle: EditorHandle
+    let didSelect: (NSRange) -> Void
+    let showSource: (UUID) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        let paper = PaperTextView(usingTextLayoutManager: true)
+        paper.identifier = NSUserInterfaceItemIdentifier("read-through-paper")
+        paper.setAccessibilityLabel("Manuscript read-through")
+        paper.isEditable = false; paper.isSelectable = true; paper.usesFindBar = true
+        paper.isVerticallyResizable = true; paper.isHorizontallyResizable = false
+        paper.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        paper.autoresizingMask = [.width]; paper.textContainer?.widthTracksTextView = true
+        paper.backgroundColor = .textBackgroundColor
+        paper.linkTextAttributes = [.foregroundColor: NSColor.linkColor]
+        paper.delegate = context.coordinator
+        scroll.documentView = paper; handle.view = paper
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        let state = context.coordinator
+        state.parent = self
+        guard let paper = scroll.documentView as? NSTextView, let storage = paper.textStorage else { return }
+        let newCopy = state.document != copy.id
+        guard newCopy || state.notes != notes else { return }
+        state.document = copy.id; state.notes = notes
+        state.updating = true
+        defer { state.updating = false }
+        storage.beginEditing()
+        if newCopy {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = 4
+            storage.setAttributedString(NSAttributedString(string: copy.string, attributes: [
+                .font: NSFont(name: "Georgia", size: 17) ?? NSFont.systemFont(ofSize: 17),
+                .paragraphStyle: paragraph, .foregroundColor: NSColor.labelColor
+            ]))
+            for part in copy.sections where part.bodyRange.length > 0 {
+                MarkdownStyle.apply(to: storage, range: part.bodyRange, selection: NSRange(location: NSNotFound, length: 0), size: 17)
+            }
+            for heading in copy.headings {
+                let size: CGFloat = [34, 25, 18][heading.level]
+                storage.addAttribute(.font, value: NSFont(name: "Georgia-Bold", size: size) ?? NSFont.boldSystemFont(ofSize: size), range: heading.range)
+            }
+        }
+        storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
+        let sections = Dictionary(uniqueKeysWithValues: copy.sections.map { ($0.sheet.id, $0) })
+        let sheets = copy.sections.map(\.sheet)
+        for note in notes {
+            if let match = try? note.anchor.locate(in: sheets, read: { sections[$0.id]?.text ?? "" }),
+               let part = sections[match.sheetID] {
+                let range = NSRange(location: part.bodyRange.location + match.range.location, length: match.range.length)
+                storage.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.24), range: range)
+            }
+        }
+        storage.endEditing()
+        if newCopy {
+            paper.setSelectedRange(NSRange(location: 0, length: 0))
+            DispatchQueue.main.async { [weak paper] in
+                guard let paper else { return }
+                paper.window?.makeFirstResponder(paper)
+                paper.scrollToBeginningOfDocument(nil)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ReadingPaper
+        var document: UUID?
+        var notes: [RevisionNote] = []
+        var updating = false
+        init(_ parent: ReadingPaper) { self.parent = parent }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !updating, let paper = notification.object as? NSTextView else { return }
+            parent.didSelect(paper.selectedRange())
+        }
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL, url.scheme == "lumen-source", let id = UUID(uuidString: url.lastPathComponent) else { return false }
+            parent.showSource(id)
+            return true
+        }
+    }
+}

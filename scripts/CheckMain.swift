@@ -6,6 +6,7 @@ struct CheckMain {
         do {
             try ManuscriptChecks.run()
             try NativeEditorChecks.run()
+            try ReadThroughChecks.run()
             print("Manuscript checks passed")
         } catch {
             FileHandle.standardError.write(Data("Check failed: \(error)\n".utf8))

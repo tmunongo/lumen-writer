@@ -1,0 +1,61 @@
+import AppKit
+import SwiftUI
+#if !LUMEN_CHECK
+@testable import Lumen
+#endif
+
+enum ReadThroughChecks {
+    @MainActor static func run() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Coastal Almanac \(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = Workspace()
+        try model.openProject(folder, create: true, recordRecent: false)
+        let files = try require(model.files, "Missing test project")
+        let first = try require(model.sheet, "Missing first sheet")
+        let quote = "The tide changes."
+        let prose = "🌊\nAt sunrise: \(quote)\nAt dusk: \(quote) Slowly this time."
+        model.edit(prose)
+        let pending = (prose as NSString).range(of: quote, options: .backwards)
+        try model.add(chapter: true, title: "The outer harbour")
+        model.edit("Across the channel the ferries waited.")
+        model.openReadThrough()
+        let book = try files.load().0
+        let copy = try ReadingCopy(book: book, read: files.readText)
+        try ManuscriptChecks.expect(copy.sections.map(\.sheet.id) == book.chapters.flatMap(\.sheets).map(\.id), "Read-through follows manuscript order")
+        try ManuscriptChecks.expect(copy.string.contains("the ferries waited"), "Opening read-through flushes unsaved prose")
+        let body = copy.sections[0].bodyRange
+        let range = NSRange(location: body.location + pending.location, length: pending.length)
+        let anchor = try require(copy.anchor(for: range), "Unable to anchor selected sentence")
+        try ManuscriptChecks.expect(anchor.quote == quote && anchor.sheetID == first.id, "Rendered selection maps to UTF-8 draft using UTF-16 offsets")
+        try ManuscriptChecks.expect(copy.anchor(for: NSRange(location: body.location - 1, length: 3)) == nil, "Headings cannot be attached to an unrelated sheet")
+        try model.markPassage(anchor, comment: "Explain the difference at dusk.", chapter: book.chapters[0].title)
+        let note = try require(files.readRevisionNotes().0.first, "Private note was not persisted")
+        let export = try CompiledManuscript(book: book, files: files, chapterID: nil)
+        try ManuscriptChecks.expect(!export.markdown.contains(note.comment) && !export.readingText.contains(note.comment), "Revision notes stay out of both exports")
+        model.select(first.id)
+        model.edit("Earlier observations.\n" + prose)
+        try model.flush()
+        try model.jumpToNote(note)
+        try ManuscriptChecks.expect(model.caret == (model.text as NSString).range(of: quote, options: .backwards), "Context distinguishes repeated sentences after insertions")
+        let cut = (model.text as NSString).range(of: "At dusk:").location
+        model.caret = NSRange(location: cut, length: 0)
+        try model.split(title: "Dusk")
+        // The first sheet still contains the same words, but the note belongs to the second.
+        try model.jumpToNote(note)
+        try ManuscriptChecks.expect(model.sheet?.title == "Dusk", "Splitting a sheet preserves the actual annotated occurrence")
+        model.edit("New wording replaces the marked passage.")
+        try model.flush()
+        try ManuscriptChecks.expect(files.readRevisionNotes().0 == [note], "Editing prose preserves the saved note and quote")
+        try model.resolveNote(note.id)
+        try ManuscriptChecks.expect(files.readRevisionNotes().0.isEmpty, "Resolving a note persists")
+
+        let identical = String(repeating: "a", count: 50) + quote + String(repeating: "b", count: 50)
+        let ambiguous = try require(PassageAnchor(sheetID: first.id, text: identical, range: (identical as NSString).range(of: quote)), "Missing sample anchor")
+        try ManuscriptChecks.expect(ambiguous.best(ambiguous.matches(in: identical + identical, sheet: first.id)) == nil, "Ambiguous repeats never pick a sentence at random")
+    }
+
+    static func require<T>(_ value: T?, _ message: String) throws -> T {
+        guard let value else { throw CheckFailure(message) }
+        return value
+    }
+}

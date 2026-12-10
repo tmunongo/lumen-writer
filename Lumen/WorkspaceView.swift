@@ -59,6 +59,7 @@ struct WorkspaceView: View {
             }
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
+        .sheet(isPresented: $model.reading, onDismiss: model.finishReadThrough) { ReadingView(model: model) }
         .sheet(item: $model.naming) { action in
             NameForm(action: action) { title in
                 model.attempt {
@@ -97,6 +98,7 @@ struct WorkspaceView: View {
         }
         .toolbar {
             if !model.focus {
+                Button("Read Through", systemImage: "book.pages") { model.openReadThrough() }.help("Read the full manuscript and leave revision notes")
                 Button("Chapter Research", systemImage: "sidebar.right") { model.showInspector(revision: false) }
                     .help("Show chapter notes and sources")
                 Menu("Manuscript Actions", systemImage: "ellipsis.circle") {
@@ -120,6 +122,17 @@ struct WorkspaceView: View {
     @ViewBuilder private var writingPane: some View {
         if let sheet = model.sheet {
             VStack(spacing: 0) {
+                if let note = model.editingNote, !model.focus {
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: "note.text").accessibilityHidden(true)
+                        Text(note.comment).lineLimit(3).help(note.comment)
+                        Spacer()
+                        Button("Resolve") { model.attempt { try model.resolveNote(note.id) } }
+                        Button("Hide Note", systemImage: "xmark") { model.editingNote = nil }
+                            .labelStyle(.iconOnly)
+                    }.controlSize(.small).padding(10)
+                    Divider()
+                }
                 ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
                                  size: size, columns: columns, editable: model.editable, handle: model.editor,
                                  openSource: model.revealSource, change: model.edit, selection: { model.caret = $0 })

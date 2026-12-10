@@ -67,6 +67,11 @@ extension Workspace {
         if let sheet { candidates.insert(files.sheet(sheet)) }
         if let chapter { candidates.insert(files.note(chapter.id)) }
         for url in candidates { try archiveConflicts(at: url, files: files) }
+        if (reading || editingNote != nil) && (changed.isEmpty || changed.contains(files.revisionFile)) {
+            let latest = try files.readRevisionNotes().0
+            if latest != revisionNotes { revisionNotes = latest }
+            if let editingNote, !latest.contains(where: { $0.id == editingNote.id }) { self.editingNote = nil }
+        }
         let (next, bytes) = try files.load()
         guard next.id == existing.id else { throw CheckInput("The folder now contains a different manuscript. Reopen it to continue.") }
         let current = sheet
