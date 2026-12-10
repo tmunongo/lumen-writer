@@ -24,9 +24,15 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 5. Use **Focus Writing** for drafting. **Revise Sheet** runs an optional English-language pass for long sentences, repeated wording and common adverbs. Selecting a finding selects that passage in the editor.
 6. Use **File → Export** to compile the current chapter or entire manuscript as Markdown or a reading PDF. Attributions follow citation order. Chapter notes and personal takeaways stay in the project.
 
+## Format and comment while drafting
+
+Use the **Format** toolbar menu for headings, subheadings, block quotations, bulleted lists, or body text. Press **⌘B** or **⌘I** to format selected words or switch emphasis on for the next words you type. Return continues a list. Return on an empty bullet ends it. The editor displays the formatted prose by default. Choose **Format → Show Markdown** to see the punctuation stored in your files.
+
+Select a passage and press **⇧⌘M**, or right-click and choose **Add Comment**. Save with **⌘Return**. Commented passages have a soft highlight. Open **Comments** in the toolbar or right-click a highlight to revisit the passage, edit the comment, or resolve it. Drafting and read-through share the same private comments.
+
 ## Read and revise the whole manuscript
 
-Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Mark Passage** to leave a private revision note. Click the amber margin marker to open its note. **Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
+Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Add Comment** to leave a private passage comment. Click the amber margin marker to open its note. **Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
 
 Open **Sources** in the reader to check your evidence chapter by chapter. **Cited** shows each use and jumps to its location. **Uncited** shows saved research that has yet to appear in that chapter. **Open in Chapter** takes you to the draft with that source open in the research margin.
 
