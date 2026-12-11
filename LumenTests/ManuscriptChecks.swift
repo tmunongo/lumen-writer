@@ -76,6 +76,8 @@ enum ManuscriptChecks {
         try expect(counts.characters == 5, "Character goals include spaces and line breaks and exclude formatting and citation IDs")
         let blocks = SheetCounts("One line\r\ncontinues.\r\n \r\n\r\nAnother paragraph.\n")
         try expect(blocks.paragraphs == 2 && SheetCounts(" \n\n").paragraphs == 0, "Blank lines separate paragraphs and a hard line break can continue one")
+        try expect(blocks.lines == 5 && SheetCounts("").lines == 0 && SheetCounts("last line").lines == 1,
+                   "Line goals count blank lines and unterminated lines, treating CRLF as one break")
         try expect(SheetCounts("Dr. Lee waited. Did she leave? Yes!").sentences == 3 &&
                    SheetCounts("潮が満ちた。雨が降った。").sentences == 2 && SheetCounts(" \n\n").sentences == 0,
                    "Sentence goals recognize abbreviations, Unicode punctuation and empty lines")
