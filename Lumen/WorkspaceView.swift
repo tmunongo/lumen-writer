@@ -237,14 +237,9 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(model.book?.title ?? "")
                     .font(.title3.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
-                Label {
-                    countLabel(model.manuscriptWordCount).font(.callout.weight(.medium)).monospacedDigit()
-                } icon: {
-                    Image(systemName: "text.alignleft").font(.caption).foregroundStyle(.secondary)
+                if let book = model.book {
+                    WritingGoalButton(model: model, book: book).id(book.id)
                 }
-                .accessibilityLabel(model.kind == .book ? "Manuscript word count" : "Project word count")
-                .accessibilityValue(countLabel(model.manuscriptWordCount))
-                .help("Total words across the project. An exact total requires all drafts to be available.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 14)

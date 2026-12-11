@@ -15,6 +15,10 @@ open build/Lumen.app
 
 The script signs the app locally for use on this Mac. For development in Xcode, open `Lumen.xcodeproj`, choose the Lumen scheme and run it.
 
+## Track a writing goal
+
+The count under the project title includes all its drafts. Click **Set a goal** to enter a word target and an optional deadline. The ring fills as you write and shows a checkmark when you reach the target. Click it to edit or remove the goal.
+
 ## Draft a blog post
 
 Choose **Blog Post** and type or paste one outline bullet per line. Select any bullet in the sidebar to draft its paragraph. Drag a bullet to move the prose with it. Turn on **Publish as subheading** for a bullet you want readers to see. Use **Project Actions → Edit Headline** to change the article title.

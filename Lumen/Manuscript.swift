@@ -36,6 +36,7 @@ struct Chapter: Codable, Identifiable, Hashable {
 struct Manuscript: Codable, Equatable {
     var version = 1
     var id = UUID()
+    var writingGoal: WritingGoal?
     var title: String
     var chapters: [Chapter]
     var sources: [Source]?

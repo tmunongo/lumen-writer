@@ -147,6 +147,11 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(model.focus && model.editor.view?.selectedRange().location == 28, "Focus preserves insertion point")
         model.toggleFocus(); spin(0.15)
         try ManuscriptChecks.expect(model.inspector && model.editor.view?.selectedRange().location == 28, "Focus restores research and caret (inspector=\(model.inspector), previous=\(model.lastInspector), caret=\(model.editor.view?.selectedRange().location ?? -1))")
+        let calendar = WritingGoal.calendar
+        let due = calendar.date(byAdding: .day, value: 5, to: .now)!
+        let goal = WritingGoal(words: 120, deadline: calendar.dateComponents([.year, .month, .day], from: due))
+        try model.setWritingGoal(goal, replacing: nil, project: model.book!.id)
+        spin(0.25)
         try capture(window, name: "workspace-light")
         window.appearance = NSAppearance(named: .darkAqua); spin(0.1)
         try capture(window, name: "workspace-dark")

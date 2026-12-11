@@ -44,6 +44,31 @@ enum ManuscriptChecks {
         let model = Workspace(recoveryRoot: recovery)
         try model.openProject(root, create: true, recordRecent: false)
         let disk = ProjectFiles(root: root)
+        let project = try disk.load().0
+        try expect(project.writingGoal == nil, "A project without a saved goal opens normally")
+        let goal = WritingGoal(words: 60_000, deadline: DateComponents(year: 2027, month: 3, day: 15))
+        try model.setWritingGoal(goal, replacing: nil, project: project.id)
+        try expect(try disk.load().0.writingGoal == goal, "Word target and calendar deadline persist together")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        for (day, expected) in [(13, 2), (15, 0), (16, -1)] {
+            let date = calendar.date(from: DateComponents(year: 2027, month: 3, day: day, hour: 23))!
+            try expect(goal.daysLeft(on: date, calendar: calendar) == expected, "Deadline counts local days across daylight saving, including today and overdue")
+        }
+        let english = Locale(identifier: "en_US")
+        try expect(WritingGoal.target(from: "60,000", locale: english) == 60_000, "The goal editor accepts grouped word counts")
+        for invalid in ["0", "-5", "2.5", "20,00", "two", "9999999999999999999999"] {
+            try expect(WritingGoal.target(from: invalid, locale: english) == nil, "Invalid targets cannot be saved")
+        }
+        let undated = WritingGoal(words: 800, deadline: nil)
+        try model.setWritingGoal(undated, replacing: goal, project: project.id)
+        do {
+            try model.setWritingGoal(nil, replacing: goal, project: project.id)
+            throw CheckFailure("A stale goal editor removed a newer target")
+        } catch is CheckInput { }
+        try expect(try disk.load().0.writingGoal == undated, "Editing a goal can remove just the deadline")
+        try model.setWritingGoal(nil, replacing: undated, project: project.id)
+        try expect(try disk.load().0.writingGoal == nil, "Removing a goal restores the ordinary word count")
         let original = try disk.load().0.chapters[0].sheets[0]
         model.edit("First passage.\nSecond passage.")
         model.caret = NSRange(location: 15, length: 0)
