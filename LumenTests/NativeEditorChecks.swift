@@ -150,11 +150,13 @@ enum NativeEditorChecks {
         let calendar = WritingGoal.calendar
         let due = calendar.date(byAdding: .day, value: 5, to: .now)!
         let goal = WritingGoal(amount: 120, deadline: calendar.dateComponents([.year, .month, .day], from: due))
-        try model.setWritingGoal(goal, replacing: nil, project: model.book!.id)
-        spin(0.25)
-        try capture(window, name: "workspace-light")
-        window.appearance = NSAppearance(named: .darkAqua); spin(0.1)
-        try capture(window, name: "workspace-dark")
+        let project = try ReadThroughChecks.require(model.book?.id, "Missing manuscript")
+        let opening = try ReadThroughChecks.require(model.sheet, "Missing opening sheet")
+        let originalWords = prose.split(whereSeparator: \.isWhitespace).count
+        try model.setWritingGoal(goal, replacing: nil, project: project)
+        try model.setWritingGoal(WritingGoal(amount: originalWords), replacing: nil, project: project, sheet: opening.id)
+        try model.setIcon(.symbol("safari"), replacing: nil, project: project, sheet: nil)
+        try model.setIcon(.symbol("water.waves"), replacing: nil, project: project, sheet: opening.id)
         model.toggleFocus(); window.setContentSize(NSSize(width: 740, height: 540)); spin(0.12)
         try capture(window, name: "focus-narrow")
 
@@ -200,7 +202,6 @@ enum NativeEditorChecks {
         try model.add(chapter: true, title: "The missing tide tables", selectNew: false)
         let nextChapter = try ReadThroughChecks.require(model.book?.chapters.last, "Missing next chapter")
         try model.add(chapter: false, title: "A record in salt", to: currentChapter.id, selectNew: false)
-        let project = try ReadThroughChecks.require(model.book?.id, "Missing manuscript")
         let selectedBeforeOutline = model.editor.view?.selectedRange()
         model.openOutline(); spin(0.4)
         let outline = try ReadThroughChecks.require(window.attachedSheet, "Outline did not open in the manuscript window")
@@ -218,19 +219,34 @@ enum NativeEditorChecks {
         model.openDraftFromOutline(nextChapter.sheets[0].id); spin(0.35)
         try ManuscriptChecks.expect(window.attachedSheet == nil && model.selected == nextChapter.sheets[0].id && model.editor.view?.string == "", "Opening another outline entry lands in its draft")
 
-        model.edit("The tide returns at dawn.")
-        let originalWords = prose.split(whereSeparator: \.isWhitespace).count
+        let nextGoal = WritingGoal(amount: 6)
+        try model.setWritingGoal(nextGoal, replacing: nil, project: project, sheet: nextChapter.sheets[0].id)
+        let activeSheet = try ReadThroughChecks.require(model.sheet, "Missing active sheet")
+        for (ending, status) in [(" again", GoalStatus.met), (" each spring", .over), ("", .below)] {
+            model.edit("The tide returns at dawn." + ending); spin(0.4)
+            try ManuscriptChecks.expect(model.goalCount(for: activeSheet).map(nextGoal.status) == status, "Draft edits update the active sheet's goal status")
+        }
         spin(0.6)
         try ManuscriptChecks.expect(model.wordCount == 5 && model.manuscriptWordCount == originalWords + 5, "The manuscript count includes each chapter's draft and omits research and synopses")
         let disk = ProjectFiles(root: root)
-        let extraSheet = try ReadThroughChecks.require(model.book?.chapters.flatMap(\.sheets).first { $0.title == "A record in salt" }, "Missing research draft")
+        let extraID = try ReadThroughChecks.require(model.book?.chapters.flatMap(\.sheets).first { $0.title == "A record in salt" }?.id, "Missing research draft")
+        let extraGoal = WritingGoal(amount: 14, unit: .characters)
+        try model.setWritingGoal(extraGoal, replacing: nil, project: project, sheet: extraID)
+        let extraSheet = try ReadThroughChecks.require(model.book?.chapters.flatMap(\.sheets).first { $0.id == extraID }, "Missing sheet goal")
         let extraURL = disk.sheet(extraSheet)
         try disk.write(Data("Salt and water.".utf8), to: extraURL, replacing: Data())
         try model.refresh([extraURL]); spin(0.35)
         try ManuscriptChecks.expect(model.manuscriptWordCount == originalWords + 8, "A synced edit to an inactive sheet updates the sidebar total")
+        try ManuscriptChecks.expect(model.goalCount(for: extraSheet).map(extraGoal.status) == .over, "A synced edit updates the inactive sheet's character goal")
         let lookupTarget = nextChapter.sheets[0].id
         let lookupOrigin = currentChapter.sheets[0].id
-        model.select(lookupOrigin); spin(0.12)
+        model.select(lookupOrigin)
+        if model.focus { model.toggleFocus() }
+        window.appearance = NSAppearance(named: .aqua); spin(0.4)
+        try capture(window, name: "workspace-light")
+        window.appearance = NSAppearance(named: .darkAqua); spin(0.15)
+        try capture(window, name: "workspace-dark")
+        window.appearance = NSAppearance(named: .aqua)
         if !model.focus { model.toggleFocus(); spin(0.12) }
         let originRange = NSRange(location: 12, length: 3)
         model.editor.select(originRange)

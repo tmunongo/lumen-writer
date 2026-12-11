@@ -36,6 +36,9 @@ enum GoalStatus {
     var label: String {
         switch self { case .below: "Below target"; case .met: "On target"; case .over: "Over target" }
     }
+    var indicatorSymbol: String {
+        switch self { case .below: "circle"; case .met: "checkmark.circle.fill"; case .over: "exclamationmark.triangle.fill" }
+    }
 }
 
 struct WritingGoal: Codable, Hashable {
@@ -202,6 +205,36 @@ struct WritingGoalButton: View {
         case ..<0: "\((-days).formatted()) days overdue"
         default: "\(days.formatted()) days left"
         }
+    }
+}
+
+struct SheetGoalDot: View {
+    let goal: WritingGoal
+    let count: Int?
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var useShapes
+
+    private var description: String {
+        guard let count else { return "Goal count unavailable" }
+        return "\(goal.status(at: count).label) · \(count.formatted()) of \(goal.amount.formatted()) \(goal.unit.label(for: goal.amount))"
+    }
+
+    var body: some View {
+        let status = count.map(goal.status)
+        Group {
+            if let status {
+                if useShapes {
+                    Image(systemName: status.indicatorSymbol)
+                        .font(.system(size: 11, weight: .bold))
+                } else {
+                    Circle().fill().overlay { Circle().strokeBorder(.primary.opacity(0.28), lineWidth: 0.75) }
+                        .frame(width: 8, height: 8)
+                }
+            } else {
+                Image(systemName: "circle.dashed").font(.system(size: 9))
+            }
+        }
+        .foregroundStyle(status?.color ?? .secondary).frame(width: 14, height: 16)
+        .help(description).accessibilityElement(children: .ignore).accessibilityLabel("Goal, \(description)")
     }
 }
 

@@ -82,6 +82,7 @@ struct OutlineView: View {
                     .buttonStyle(.plain).font(.body.weight(.medium)).help("Open sheet in draft")
                     .accessibilityIdentifier("outline-draft-" + sheet.id.uuidString)
                 Spacer()
+                if let goal = sheet.writingGoal { SheetGoalDot(goal: goal, count: model.goalCount(for: sheet)) }
                 actions(sheet.id, title: sheet.title, index: position, count: chapter.sheets.count, chapter: chapter.id) {
                     model.openDraftFromOutline(sheet.id)
                 }

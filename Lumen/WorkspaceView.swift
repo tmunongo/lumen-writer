@@ -260,38 +260,40 @@ struct WorkspaceView: View {
             TextField(model.kind == .book ? "Search manuscript" : "Search draft", text: $model.search)
                 .textFieldStyle(.roundedBorder).padding([.horizontal, .top], 10)
                 .onChange(of: model.search) { _, _ in model.runSearch() }
-            List {
-                if model.search.isEmpty {
-                    ForEach(model.book?.chapters ?? []) { chapter in
-                        if model.kind == .book {
-                            let soleSheet = chapter.sheets.count == 1 ? chapter.sheets.first : nil
-                            SidebarRow(title: chapter.title, sheet: soleSheet, isChapter: true, active: model.chapter?.id == chapter.id && soleSheet != nil) {
-                                model.select(chapter.sheets[0].id)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if model.search.isEmpty {
+                        ForEach(model.book?.chapters ?? []) { chapter in
+                            if model.kind == .book {
+                                let soleSheet = chapter.sheets.count == 1 ? chapter.sheets.first : nil
+                                SidebarRow(title: chapter.title, sheet: soleSheet, count: model.goalCount(for: soleSheet),
+                                           isChapter: true, active: model.chapter?.id == chapter.id && soleSheet != nil) {
+                                    model.select(chapter.sheets[0].id)
+                                }
+                                .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, sheet: soleSheet, naming: $model.naming))
                             }
-                            .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, sheet: soleSheet, naming: $model.naming))
+                            if model.kind != .book || chapter.sheets.count > 1 {
+                                ForEach(chapter.sheets) { item in
+                                    SidebarRow(title: item.title.isEmpty ? "Draft" : item.title, sheet: item,
+                                               count: model.goalCount(for: item), active: item.id == model.selected) { model.select(item.id) }
+                                    .padding(.leading, model.kind == .book ? 12 : 0)
+                                    .modifier(RowActions(model: model, id: item.id, title: item.title, sheet: item, naming: $model.naming))
+                                }
+                            }
                         }
-                        if model.kind != .book || chapter.sheets.count > 1 {
-                            ForEach(chapter.sheets) { item in
-                                SidebarRow(title: item.title.isEmpty ? "Draft" : item.title, sheet: item, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
-                                .padding(.leading, model.kind == .book ? 12 : 0)
-                                .modifier(RowActions(model: model, id: item.id, title: item.title, sheet: item, naming: $model.naming))
+                    } else {
+                        let sheets = Dictionary(uniqueKeysWithValues: (model.book?.chapters.flatMap(\.sheets) ?? []).map { ($0.id, $0) })
+                        if model.hits.isEmpty && !model.searching { Text("No matches").foregroundStyle(.secondary) }
+                        ForEach(model.hits) { hit in
+                            let sheet = sheets[hit.id]
+                            SidebarRow(title: hit.title, sheet: sheet, count: model.goalCount(for: sheet),
+                                       active: hit.id == model.selected, snippet: hit.snippet) {
+                                model.openSearchHit(hit, query: model.search)
                             }
                         }
                     }
-                } else {
-                    if model.hits.isEmpty && !model.searching { Text("No matches").foregroundStyle(.secondary) }
-                    ForEach(model.hits) { hit in
-                        Button {
-                            model.openSearchHit(hit, query: model.search)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(hit.title)
-                                if !hit.snippet.isEmpty { Text(hit.snippet).lineLimit(2).font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }.listStyle(.sidebar)
+                }.padding(.horizontal, 10).padding(.vertical, 8)
+            }.frame(maxHeight: .infinity)
             HStack {
                 Button(model.kind == .book ? "Add Chapter" : model.kind.addPromptsLabel, systemImage: "plus") {
                     model.naming = model.kind == .book ? .chapter : .prompts(model.kind)
@@ -300,27 +302,29 @@ struct WorkspaceView: View {
             }.buttonStyle(.borderless).padding(12)
         }
     }
-
 }
 
 private struct SidebarRow: View {
     @Environment(\.colorScheme) private var appearance
     let title: String
     let sheet: Sheet?
-    let isChapter: Bool
+    let count: Int?
+    var isChapter = false
     let active: Bool
+    var snippet = ""
     let perform: () -> Void
     var body: some View {
         Button(action: perform) {
-            Label {
-                Text(title)
-            } icon: {
+            HStack(spacing: 7) {
                 LibraryIconView(icon: sheet?.icon, fallback: isChapter ? "book.closed" : "doc.text").equatable()
                     .foregroundStyle(active ? (appearance == .dark ? Color.white : Color.black) : Color.secondary)
-            }
-                .fontWeight(isChapter ? .medium : .regular)
-                .foregroundStyle(active && appearance == .dark ? Color.white : Color.primary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 6)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).fontWeight(isChapter ? .medium : .regular)
+                    if !snippet.isEmpty { Text(snippet).lineLimit(2).font(.caption).foregroundStyle(.secondary) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if let goal = sheet?.writingGoal { SheetGoalDot(goal: goal, count: count) }
+            }.foregroundStyle(appearance == .dark ? Color.white : Color.black)
+                .padding(.vertical, 5).padding(.horizontal, 6)
                 .background(active ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])

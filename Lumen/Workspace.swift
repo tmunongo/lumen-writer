@@ -43,6 +43,11 @@ final class Workspace: ObservableObject {
         return counts?[unit]
     }
 
+    func goalCount(for sheet: Sheet?) -> Int? {
+        guard let sheet, let goal = sheet.writingGoal else { return nil }
+        return count(for: sheet, unit: goal.unit)
+    }
+
     var manuscriptWordCount: Int? {
         guard editable, let wordCount, let otherSheetWords else { return nil }
         return wordCount + otherSheetWords

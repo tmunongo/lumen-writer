@@ -23,6 +23,8 @@ The count under the project title includes all its drafts. Click **Set a goal** 
 
 Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Choose **Words** or **Characters** and enter a target. Character goals include spaces and line breaks. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
 
+A dot beside each sheet with a goal shows the same status in the sidebar, search results and manuscript outline. Hover over it for the exact count. With macOS **Differentiate without color** enabled, the dot also changes shape.
+
 ## Draft a blog post
 
 Choose **Blog Post** and type or paste one outline bullet per line. Select any bullet in the sidebar to draft its paragraph. Drag a bullet to move the prose with it. Turn on **Publish as subheading** for a bullet you want readers to see. Use **Project Actions → Edit Headline** to change the article title.
