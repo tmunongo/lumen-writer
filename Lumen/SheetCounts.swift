@@ -1,7 +1,8 @@
 import Foundation
+import NaturalLanguage
 
 enum GoalUnit: String, CaseIterable, CodingKey {
-    case words, characters, paragraphs
+    case words, characters, paragraphs, sentences
 
     func label(for count: Int?) -> String {
         count == 1 ? String(rawValue.dropLast()) : rawValue
@@ -19,12 +20,13 @@ struct SheetCounts {
     let words: Int
     let characters: Int
     let paragraphs: Int
+    let sentences: Int
 
-    static let zero = Self(words: 0, characters: 0, paragraphs: 0)
+    static let zero = Self(words: 0, characters: 0, paragraphs: 0, sentences: 0)
 
     static func + (lhs: Self, rhs: Self) -> Self {
         Self(words: lhs.words + rhs.words, characters: lhs.characters + rhs.characters,
-             paragraphs: lhs.paragraphs + rhs.paragraphs)
+             paragraphs: lhs.paragraphs + rhs.paragraphs, sentences: lhs.sentences + rhs.sentences)
     }
 
     subscript(unit: GoalUnit) -> Int {
@@ -32,6 +34,7 @@ struct SheetCounts {
         case .words: words
         case .characters: characters
         case .paragraphs: paragraphs
+        case .sentences: sentences
         }
     }
 }
@@ -52,5 +55,14 @@ extension SheetCounts {
             inParagraph = hasText
         }
         paragraphs = blocks
+
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = visible
+        var sentenceCount = 0
+        tokenizer.enumerateTokens(in: visible.startIndex..<visible.endIndex) { range, _ in
+            if visible[range].contains(where: { !$0.isWhitespace }) { sentenceCount += 1 }
+            return true
+        }
+        sentences = sentenceCount
     }
 }

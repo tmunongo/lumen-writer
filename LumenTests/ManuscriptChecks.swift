@@ -76,6 +76,9 @@ enum ManuscriptChecks {
         try expect(counts.characters == 5, "Character goals include spaces and line breaks and exclude formatting and citation IDs")
         let blocks = SheetCounts("One line\r\ncontinues.\r\n \r\n\r\nAnother paragraph.\n")
         try expect(blocks.paragraphs == 2 && SheetCounts(" \n\n").paragraphs == 0, "Blank lines separate paragraphs and a hard line break can continue one")
+        try expect(SheetCounts("Dr. Lee waited. Did she leave? Yes!").sentences == 3 &&
+                   SheetCounts("潮が満ちた。雨が降った。").sentences == 2 && SheetCounts(" \n\n").sentences == 0,
+                   "Sentence goals recognize abbreviations, Unicode punctuation and empty lines")
         for unit in GoalUnit.allCases {
             let updated = WritingGoal(amount: 10_000, unit: unit, deadline: goal.deadline)
             try model.setWritingGoal(updated, replacing: goal, project: project.id)
