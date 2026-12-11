@@ -2,7 +2,7 @@ import Foundation
 import NaturalLanguage
 
 enum GoalUnit: String, CaseIterable, CodingKey {
-    case words, characters, paragraphs, sentences, lines
+    case words, characters, paragraphs, sentences, lines, pages
 
     func label(for count: Int?) -> String {
         count == 1 ? String(rawValue.dropLast()) : rawValue
@@ -12,12 +12,14 @@ enum GoalUnit: String, CaseIterable, CodingKey {
         switch self {
         case .paragraphs: "A blank line starts a new paragraph."
         case .lines: "Counts lines separated by a return, including blank lines."
+        case .pages: "Estimated at \(SheetCounts.wordsPerPage) words per page. A partial page counts as one."
         default: nil
         }
     }
 }
 
 struct SheetCounts {
+    static let wordsPerPage = 250
     let words: Int
     let characters: Int
     let paragraphs: Int
@@ -39,6 +41,7 @@ struct SheetCounts {
         case .paragraphs: paragraphs
         case .sentences: sentences
         case .lines: lines
+        case .pages: words == 0 ? 0 : 1 + (words - 1) / Self.wordsPerPage
         }
     }
 }

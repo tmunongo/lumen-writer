@@ -78,6 +78,10 @@ enum ManuscriptChecks {
         try expect(blocks.paragraphs == 2 && SheetCounts(" \n\n").paragraphs == 0, "Blank lines separate paragraphs and a hard line break can continue one")
         try expect(blocks.lines == 5 && SheetCounts("").lines == 0 && SheetCounts("last line").lines == 1,
                    "Line goals count blank lines and unterminated lines, treating CRLF as one break")
+        let halfPage = SheetCounts(String(repeating: "word ", count: 125))
+        let fullPage = halfPage + halfPage
+        try expect(SheetCounts.zero[.pages] == 0 && halfPage[.pages] == 1 && fullPage[.pages] == 1 &&
+                   (fullPage + SheetCounts("one"))[.pages] == 2, "Project pages round once after adding the words from each sheet")
         try expect(SheetCounts("Dr. Lee waited. Did she leave? Yes!").sentences == 3 &&
                    SheetCounts("潮が満ちた。雨が降った。").sentences == 2 && SheetCounts(" \n\n").sentences == 0,
                    "Sentence goals recognize abbreviations, Unicode punctuation and empty lines")

@@ -21,7 +21,7 @@ Click the icon beside the project title, or right-click a sheet and choose **Cho
 
 The count under the project title includes all its drafts. Click **Set a goal** to choose a measure, enter a target and optionally add a deadline.
 
-Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Projects and individual drafts support word, character, paragraph, sentence and line targets. Character goals include spaces and line breaks. A blank line separates paragraphs. Line goals count hard lines, including blank ones. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
+Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Projects and individual drafts support word, character, paragraph, sentence, line and page targets. Character goals include spaces and line breaks. A blank line separates paragraphs. Line goals count hard lines, including blank ones. Page goals estimate one page per 250 words, counting a partial page as one. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
 
 A dot beside each sheet with a goal shows the same status in the sidebar, search results and manuscript outline. Hover over it for the exact count. With macOS **Differentiate without color** enabled, the dot also changes shape.
 
