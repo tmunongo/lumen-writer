@@ -11,6 +11,7 @@ enum NativeEditorChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let model = Workspace()
         try model.openProject(root, create: true, recordRecent: false)
+        try model.changeBook { book, _ in book.title = "The Working Coast" }
         try model.rename(model.chapter!.id, title: "Along the seawall")
         var source = Source()
         source.title = "Harbour field notebook"; source.author = "A. Bell"; source.locator = "p. 18"
@@ -154,7 +155,6 @@ enum NativeEditorChecks {
 
         window.appearance = NSAppearance(named: .aqua)
         window.setContentSize(NSSize(width: 1120, height: 700))
-        try model.changeBook { book, _ in book.title = "The Working Coast" }
         let marked = (prose as NSString).range(of: "The stones below the waterline are pale, almost silver")
         model.editor.select(marked)
         model.addDraftComment()
@@ -214,6 +214,15 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(window.attachedSheet == nil && model.selected == nextChapter.sheets[0].id && model.editor.view?.string == "", "Opening another outline entry lands in its draft")
 
         model.edit("The tide returns at dawn.")
+        let originalWords = prose.split(whereSeparator: \.isWhitespace).count
+        spin(0.6)
+        try ManuscriptChecks.expect(model.wordCount == 5 && model.manuscriptWordCount == originalWords + 5, "The manuscript count includes each chapter's draft and omits research and synopses")
+        let disk = ProjectFiles(root: root)
+        let extraSheet = try ReadThroughChecks.require(model.book?.chapters.flatMap(\.sheets).first { $0.title == "A record in salt" }, "Missing research draft")
+        let extraURL = disk.sheet(extraSheet)
+        try disk.write(Data("Salt and water.".utf8), to: extraURL, replacing: Data())
+        try model.refresh([extraURL]); spin(0.35)
+        try ManuscriptChecks.expect(model.manuscriptWordCount == originalWords + 8, "A synced edit to an inactive sheet updates the sidebar total")
         let lookupTarget = nextChapter.sheets[0].id
         let lookupOrigin = currentChapter.sheets[0].id
         model.select(lookupOrigin); spin(0.12)
@@ -229,6 +238,7 @@ enum NativeEditorChecks {
         try sendKey("\r", code: 36, to: searchWindow)
         spin(0.35)
         try ManuscriptChecks.expect(model.focus && window.attachedSheet == nil && model.selected == lookupTarget && editor.selectedRange() == NSRange(location: 4, length: 4), "Arrow and Return select a matching passage while staying in Focus")
+        try ManuscriptChecks.expect(model.manuscriptWordCount == originalWords + 8, "Opening another sheet keeps the same manuscript total")
         model.returnFromSearch(); spin(0.15)
         try ManuscriptChecks.expect(model.selected == lookupOrigin && editor.selectedRange() == originRange && window.firstResponder === editor, "Back restores the exact draft selection and typing focus")
         model.select(lookupTarget); spin(0.12)

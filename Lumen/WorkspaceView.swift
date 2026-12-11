@@ -182,7 +182,10 @@ struct WorkspaceView: View {
                     HStack {
                         Text(model.dirty ? "Saving…" : model.cloudStatus)
                         Spacer()
-                        Text("\(model.wordCount) words")
+                        HStack(spacing: 4) {
+                            Text("This sheet ·")
+                            countLabel(model.editable ? model.wordCount : nil)
+                        }.accessibilityElement(children: .combine)
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
                 }
             }
@@ -191,6 +194,21 @@ struct WorkspaceView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(model.book?.title ?? "")
+                    .font(.title3.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Label {
+                    countLabel(model.manuscriptWordCount).font(.callout.weight(.medium)).monospacedDigit()
+                } icon: {
+                    Image(systemName: "text.alignleft").font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Manuscript word count")
+                .accessibilityValue(countLabel(model.manuscriptWordCount))
+                .help("Total words across all manuscript sheets. An exact total requires all sheets to be available.")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            Divider().padding(.horizontal, 12)
             Button { model.openOutline() } label: {
                 Label("Manuscript Outline", systemImage: "list.bullet.indent").frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.borderless).padding(.horizontal, 14).padding(.top, 12)
@@ -232,6 +250,11 @@ struct WorkspaceView: View {
                 Spacer()
             }.buttonStyle(.borderless).padding(12)
         }
+    }
+
+    private func countLabel(_ count: Int?) -> Text {
+        guard let count else { return Text("— words") }
+        return count == 1 ? Text("1 word") : Text("\(count.formatted()) words")
     }
 }
 

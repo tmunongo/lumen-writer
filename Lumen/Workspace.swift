@@ -32,7 +32,14 @@ final class Workspace: ObservableObject {
     @Published var commentForm: DraftComment?
     @Published var hasPassageSelection = false
     var readerReturnSelection: NSRange?
-    @Published var wordCount = 0
+    @Published var wordCount: Int?
+    @Published private var otherSheetWords: Int?
+    private var savedCounts: [UUID: Int] = [:]
+    private var otherCountTask: Task<Void, Never>?
+    var manuscriptWordCount: Int? {
+        guard editable, let wordCount, let otherSheetWords else { return nil }
+        return wordCount + otherSheetWords
+    }
     var countTask: Task<Void, Never>?
     @Published var finding = false
     @Published var searchOrigin: (sheet: UUID, range: NSRange)?
@@ -112,6 +119,7 @@ final class Workspace: ObservableObject {
             scope = access ? url : nil
             reading = false; commentLocations = [:]; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
             outlining = false; outlineNotes = [:]
+            savedCounts.removeAll()
             files = disk
             book = loaded
             manifestBytes = bytes
@@ -168,11 +176,46 @@ final class Workspace: ObservableObject {
 
     func countWords() {
         countTask?.cancel()
+        guard editable else { wordCount = nil; return }
         let input = text
         countTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            let count = await Task.detached(priority: .utility) { input.split(whereSeparator: \.isWhitespace).count }.value
+            let count = await Task.detached(priority: .utility) { Self.words(in: input) }.value
             if !Task.isCancelled { self?.wordCount = count }
+        }
+    }
+
+    nonisolated private static func words(in text: String) -> Int {
+        text.split(whereSeparator: \.isWhitespace).count
+    }
+
+    func countOtherSheets(invalidating changes: Set<URL> = [], reload: Bool = false) {
+        guard let book, let files else { return }
+        otherCountTask?.cancel()
+        let others = book.chapters.flatMap(\.sheets).filter { $0.id != selected }
+        if reload { savedCounts.removeAll() }
+        let valid = Set(others.filter { !changes.contains(files.sheet($0)) }.map(\.file))
+        savedCounts = savedCounts.filter { valid.contains($0.key) }
+        let missing = others.filter { savedCounts[$0.file] == nil }
+        let knownTotal = savedCounts.values.reduce(0, +)
+        guard !missing.isEmpty else { otherSheetWords = knownTotal; return }
+        otherSheetWords = nil
+        otherCountTask = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) {
+                var counts: [UUID: Int] = [:]
+                for sheet in missing {
+                    guard !Task.isCancelled else { break }
+                    let status = try? files.sheet(sheet).resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+                    if status?.ubiquitousItemDownloadingStatus != .notDownloaded, let text = try? files.readText(sheet) {
+                        counts[sheet.file] = Self.words(in: text)
+                    }
+                }
+                return counts
+            }
+            let counts = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self else { return }
+            savedCounts.merge(counts) { _, new in new }
+            if counts.count == missing.count { otherSheetWords = knownTotal + counts.values.reduce(0, +) }
         }
     }
 
@@ -219,7 +262,9 @@ final class Workspace: ObservableObject {
         guard var next = book, let files else { return }
         try edit(&next, files)
         manifestBytes = try files.save(next, replacing: manifestBytes)
+        let sheetsChanged = next.chapters != book?.chapters
         book = next
+        if sheetsChanged { countOtherSheets() }
     }
 
     func add(chapter newChapter: Bool, title: String, to parent: UUID? = nil, selectNew: Bool = true) throws {
@@ -362,5 +407,10 @@ final class Workspace: ObservableObject {
         editor.focus()
     }
 
-    func didSelect() { highlightedSource = nil; returnRange = nil; countWords() }
+    func didSelect() {
+        highlightedSource = nil; returnRange = nil
+        wordCount = editable ? sheet.flatMap { savedCounts[$0.file] } : nil
+        countWords()
+        countOtherSheets()
+    }
 }

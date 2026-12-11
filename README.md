@@ -17,6 +17,8 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 
 ## Write a chapter
 
+The sidebar shows the manuscript’s total word count directly under its title. The editor footer shows the current sheet’s count.
+
 1. Choose **New Manuscript** and pick a location. To sync between Macs, create it in iCloud Drive and open that same folder on the other Mac. In Finder, choose **Keep Downloaded** for a project you intend to take offline.
 2. Click a chapter and start typing. **File → Import Markdown** copies selected UTF-8 drafts into the current chapter. **Manuscript → Split at Caret** breaks a long draft into sheets. Drag chapters or sheets to reorder them, or use the Move commands.
 3. Open **Manuscript → Chapter Research**. Save a quotation or a takeaway, with its author, title, web address or page. **Use Existing Source** attaches an excerpt to another chapter with a separate takeaway.

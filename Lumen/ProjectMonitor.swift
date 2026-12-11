@@ -95,6 +95,12 @@ extension Workspace {
         }
         let structureChanged = manifestBytes != bytes
         if structureChanged { manifestBytes = bytes; book = next }
+        let otherDraftChanged = changed.contains { url in
+            url.deletingLastPathComponent().lastPathComponent == "Sheets" && url != target.map(files.sheet)
+        }
+        if structureChanged || changed.isEmpty || otherDraftChanged {
+            countOtherSheets(invalidating: changed, reload: changed.isEmpty)
+        }
         if let target, let current, target.file == current.file {
             do {
                 let latest = try files.readText(target)
