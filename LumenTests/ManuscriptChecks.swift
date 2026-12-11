@@ -19,6 +19,24 @@ enum ManuscriptChecks {
         let findings = Revision.examine(prose)
         try expect(findings.contains { $0.kind == .adverb } && findings.contains { $0.kind == .repeated } && findings.contains { $0.kind == .sentence }, "All local revision categories")
         try expect(findings.allSatisfy { (prose as NSString).substring(with: $0.range) == $0.passage }, "Revision ranges match the text")
+        let citation = Source().marker(number: 3)
+        let quoted = "> 🌊 " + prose + "\r\n> This is really really verbatim.\r\n\r\n"
+        let cited = String(repeating: "tide ", count: 30) + citation + "turns."
+        let draft = quoted + cited + "\n\nIt really matters. We really counted."
+        let observations = Revision.examine(draft)
+        try expect(observations.allSatisfy { $0.range.location >= quoted.utf16.count }, "Revision skips quoted prose")
+        try expect(!observations.contains { $0.kind == .sentence }, "Citation IDs contribute no words to a near-threshold sentence")
+        let longCited = Revision.examine(cited.replacingOccurrences(of: "turns.", with: "turns again."))
+        try expect(longCited.first { $0.kind == .sentence }?.passage.hasSuffix("tide turns again.") == true, "A long sentence preview shows prose around the citation")
+        let adverbs = observations.filter { $0.kind == .adverb }
+        try expect(adverbs.count == 2 && adverbs.allSatisfy { (draft as NSString).substring(with: $0.range) == "really" }, "Filtered findings keep native selection offsets after quotations, citations and emoji")
+        let first = adverbs[0], last = adverbs[1]
+        try expect(Revision.adjacent(in: adverbs, selection: first.range, current: first.id, forward: false)?.id == last.id, "Previous wraps within the category")
+        let edited = (draft as NSString).replacingCharacters(in: first.range, with: "still")
+        let updated = Revision.examine(edited).filter { $0.kind == .adverb }
+        let afterEdit = NSRange(location: first.range.location + "still".utf16.count, length: 0)
+        let remaining = (edited as NSString).range(of: "really", options: .backwards)
+        try expect(Revision.adjacent(in: updated, selection: afterEdit, current: first.id, forward: true)?.range == remaining, "Next follows the shifted finding after an edit")
         let root = FileManager.default.temporaryDirectory.appending(path: "Lumen Checks \(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let recovery = FileManager.default.temporaryDirectory.appending(path: "Lumen Recovery Check " + UUID().uuidString)
