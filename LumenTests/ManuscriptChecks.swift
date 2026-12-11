@@ -74,6 +74,14 @@ enum ManuscriptChecks {
         }
         let counts = SheetCounts("# **e\u{301}** 👨‍👩‍👧‍👦\nA" + Source().marker(number: 1))
         try expect(counts.characters == 5, "Character goals include spaces and line breaks and exclude formatting and citation IDs")
+        let blocks = SheetCounts("One line\r\ncontinues.\r\n \r\n\r\nAnother paragraph.\n")
+        try expect(blocks.paragraphs == 2 && SheetCounts(" \n\n").paragraphs == 0, "Blank lines separate paragraphs and a hard line break can continue one")
+        for unit in GoalUnit.allCases {
+            let updated = WritingGoal(amount: 10_000, unit: unit, deadline: goal.deadline)
+            try model.setWritingGoal(updated, replacing: goal, project: project.id)
+            try expect(try disk.load().0.writingGoal == updated, "Each project goal measure and its deadline survive reopening")
+            try model.setWritingGoal(goal, replacing: updated, project: project.id)
+        }
         do {
             try model.setWritingGoal(nil, replacing: nil, project: project.id, sheet: sheetID)
             throw CheckFailure("A stale sheet editor removed a newer goal")

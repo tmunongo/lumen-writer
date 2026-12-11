@@ -237,6 +237,7 @@ enum NativeEditorChecks {
         try disk.write(Data("Salt and water.".utf8), to: extraURL, replacing: Data())
         try model.refresh([extraURL]); spin(0.35)
         try ManuscriptChecks.expect(model.manuscriptWordCount == originalWords + 8, "A synced edit to an inactive sheet updates the sidebar total")
+        try ManuscriptChecks.expect(model.manuscriptCount(in: .paragraphs) == SheetCounts(prose).paragraphs + 2, "Project goals include paragraph counts from active and synced sheets")
         try ManuscriptChecks.expect(model.goalCount(for: extraSheet).map(extraGoal.status) == .over, "A synced edit updates the inactive sheet's character goal")
         let lookupTarget = nextChapter.sheets[0].id
         let lookupOrigin = currentChapter.sheets[0].id

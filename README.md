@@ -19,9 +19,9 @@ Click the icon beside the project title, or right-click a sheet and choose **Cho
 
 ## Track a writing goal
 
-The count under the project title includes all its drafts. Click **Set a goal** to enter a project word target and an optional deadline.
+The count under the project title includes all its drafts. Click **Set a goal** to choose a measure, enter a target and optionally add a deadline.
 
-Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Choose **Words** or **Characters** and enter a target. Character goals include spaces and line breaks. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
+Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Projects and individual drafts support word, character and paragraph targets. Character goals include spaces and line breaks. A blank line separates paragraphs. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
 
 A dot beside each sheet with a goal shows the same status in the sidebar, search results and manuscript outline. Hover over it for the exact count. With macOS **Differentiate without color** enabled, the dot also changes shape.
 
@@ -39,7 +39,7 @@ Open **Rehearse Script** to read the spoken lines and see an estimated duration 
 
 ## Write a chapter
 
-The sidebar shows the manuscript’s total word count directly under its title. The editor footer shows the current sheet’s count.
+The sidebar shows the manuscript’s total directly under its title. The editor footer shows the current sheet’s count. Both show words until you choose a goal measure.
 
 1. Choose **New Project**, select **Book** and pick a location. To sync between Macs, create it in iCloud Drive and open that same folder on the other Mac. In Finder, choose **Keep Downloaded** for a project you intend to take offline.
 2. Click a chapter and start typing. **File → Import Markdown** copies selected UTF-8 drafts into the current chapter. **Manuscript → Split at Caret** breaks a long draft into sheets. Drag chapters or sheets to reorder them, or use the Move commands.

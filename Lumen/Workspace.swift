@@ -33,7 +33,7 @@ final class Workspace: ObservableObject {
     @Published var hasPassageSelection = false
     var readerReturnSelection: NSRange?
     @Published private var activeCounts: SheetCounts?
-    @Published private var otherSheetWords: Int?
+    @Published private var otherCounts: SheetCounts?
     @Published private var savedCounts: [UUID: SheetCounts] = [:]
     private var otherCountTask: Task<Void, Never>?
     var wordCount: Int? { editable ? activeCounts?.words : nil }
@@ -48,10 +48,12 @@ final class Workspace: ObservableObject {
         return count(for: sheet, unit: goal.unit)
     }
 
-    var manuscriptWordCount: Int? {
-        guard editable, let wordCount, let otherSheetWords else { return nil }
-        return wordCount + otherSheetWords
+    func manuscriptCount(in unit: GoalUnit) -> Int? {
+        guard editable, let activeCounts, let otherCounts else { return nil }
+        return (activeCounts + otherCounts)[unit]
     }
+
+    var manuscriptWordCount: Int? { manuscriptCount(in: .words) }
     var countTask: Task<Void, Never>?
     @Published var finding = false
     @Published var searchOrigin: (sheet: UUID, range: NSRange)?
@@ -221,9 +223,9 @@ final class Workspace: ObservableObject {
         let valid = Set(others.filter { !changes.contains(files.sheet($0)) }.map(\.file))
         savedCounts = savedCounts.filter { valid.contains($0.key) }
         let missing = others.filter { savedCounts[$0.file] == nil }
-        let knownTotal = savedCounts.values.reduce(0) { $0 + $1.words }
-        guard !missing.isEmpty else { otherSheetWords = knownTotal; return }
-        otherSheetWords = nil
+        let knownTotal = savedCounts.values.reduce(.zero, +)
+        guard !missing.isEmpty else { otherCounts = knownTotal; return }
+        otherCounts = nil
         otherCountTask = Task { [weak self] in
             let worker = Task.detached(priority: .utility) {
                 var counts: [UUID: SheetCounts] = [:]
@@ -239,7 +241,7 @@ final class Workspace: ObservableObject {
             let counts = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled, let self else { return }
             savedCounts.merge(counts) { _, new in new }
-            if counts.count == missing.count { otherSheetWords = knownTotal + counts.values.reduce(0) { $0 + $1.words } }
+            if counts.count == missing.count { otherCounts = counts.values.reduce(knownTotal, +) }
         }
     }
 

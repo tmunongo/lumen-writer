@@ -1,32 +1,5 @@
 import SwiftUI
 
-enum GoalUnit: String, CaseIterable {
-    case words, characters
-
-    func label(for count: Int?) -> String {
-        switch self {
-        case .words: count == 1 ? "word" : "words"
-        case .characters: count == 1 ? "character" : "characters"
-        }
-    }
-}
-
-struct SheetCounts {
-    let words: Int
-    let characters: Int
-
-    init(_ text: String) {
-        words = text.split(whereSeparator: \.isWhitespace).count
-        // Character budgets measure the prose, including spaces, line breaks and composed characters.
-        let prose = text.utf8.contains(where: { "#>*_".utf8.contains($0) }) ? PassageText(text).string : text
-        let withoutCitations = prose.contains("[^") ? Source.markerPattern.stringByReplacingMatches(
-            in: prose, range: NSRange(prose.startIndex..., in: prose), withTemplate: "") : prose
-        characters = withoutCitations.count
-    }
-
-    subscript(unit: GoalUnit) -> Int { unit == .words ? words : characters }
-}
-
 enum GoalStatus {
     case below, met, over
 
@@ -53,17 +26,22 @@ struct WritingGoal: Codable, Hashable {
         self.deadline = deadline
     }
 
-    // A word target retains the original manuscript format, including its optional deadline.
-    private enum CodingKeys: String, CodingKey { case words, characters, deadline }
+    // The metric is the target's key, preserving the existing words and characters manifests.
+    private enum CodingKeys: String, CodingKey { case deadline }
     init(from decoder: Decoder) throws {
+        let targets = try decoder.container(keyedBy: GoalUnit.self)
+        guard targets.allKeys.count == 1, let metric = targets.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected one goal measure"))
+        }
+        unit = metric
+        amount = try targets.decode(Int.self, forKey: metric)
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        unit = fields.contains(.characters) ? .characters : .words
-        amount = try fields.decode(Int.self, forKey: unit == .words ? .words : .characters)
         deadline = try fields.decodeIfPresent(DateComponents.self, forKey: .deadline)
     }
     func encode(to encoder: Encoder) throws {
+        var targets = encoder.container(keyedBy: GoalUnit.self)
+        try targets.encode(amount, forKey: unit)
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(amount, forKey: unit == .words ? .words : .characters)
         try fields.encodeIfPresent(deadline, forKey: .deadline)
     }
 
@@ -96,7 +74,6 @@ struct WritingGoal: Codable, Hashable {
 extension Workspace {
     func setWritingGoal(_ goal: WritingGoal?, replacing original: WritingGoal?, project: UUID, sheet: UUID? = nil) throws {
         if let goal, goal.amount <= 0 { throw CheckInput("Enter a target greater than zero.") }
-        if sheet == nil && goal?.unit == .characters { throw CheckInput("Choose a word target for the project.") }
         try changeBook { book, _ in
             guard book.id == project else { throw ManuscriptError.invalid }
             let changed = CheckInput("The writing goal changed. Reopen it to see the latest target.")
@@ -128,7 +105,7 @@ struct WritingGoalButton: View {
 
     private var count: Int? {
         if let sheet { return model.count(for: sheet, unit: goal?.unit ?? .words) }
-        return model.manuscriptWordCount
+        return model.manuscriptCount(in: goal?.unit ?? .words)
     }
 
     var body: some View {
@@ -186,7 +163,7 @@ struct WritingGoalButton: View {
         .accessibilityValue(count == nil ? "Count unavailable" : description)
         .help(goal == nil ? "Set a \(scope.lowercased()) goal" : description + ". Click to edit.")
         .popover(isPresented: $editing, arrowEdge: sheet == nil ? .trailing : .top) {
-            WritingGoalForm(scope: scope, allowsCharacters: sheet != nil, original: original) { updated in
+            WritingGoalForm(scope: scope, original: original) { updated in
                 try model.setWritingGoal(updated, replacing: original, project: book.id, sheet: sheet?.id)
                 editing = false
             }
@@ -271,7 +248,6 @@ private struct GoalDial: View {
 
 private struct WritingGoalForm: View {
     let scope: String
-    let allowsCharacters: Bool
     let original: WritingGoal?
     let save: (WritingGoal?) throws -> Void
     @Environment(\.dismiss) private var dismiss
@@ -282,9 +258,8 @@ private struct WritingGoalForm: View {
     @State private var date: Date
     @State private var error: String?
 
-    init(scope: String, allowsCharacters: Bool, original: WritingGoal?, save: @escaping (WritingGoal?) throws -> Void) {
+    init(scope: String, original: WritingGoal?, save: @escaping (WritingGoal?) throws -> Void) {
         self.scope = scope
-        self.allowsCharacters = allowsCharacters
         self.original = original
         self.save = save
         _unit = State(initialValue: original?.unit ?? .words)
@@ -297,15 +272,14 @@ private struct WritingGoalForm: View {
         let target = WritingGoal.target(from: input)
         VStack(alignment: .leading, spacing: 12) {
             Text("\(scope) Goal").font(.headline)
-            if allowsCharacters {
-                Picker("Measure", selection: $unit) {
-                    ForEach(GoalUnit.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Goal unit")
-            }
+            Picker("Measure", selection: $unit) {
+                ForEach(GoalUnit.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }.pickerStyle(.menu)
             LabeledContent("Target \(unit.rawValue)") {
-                TextField("e.g. \((allowsCharacters ? 500 : 60000).formatted())", text: $input)
+                TextField("e.g. \(500.formatted())", text: $input)
                     .accessibilityLabel("Target \(unit.rawValue)").focused($enteringTarget)
             }
+            if let hint = unit.hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
             Toggle("Set a deadline", isOn: $dated)
             if dated { DatePicker("Due date", selection: $date, displayedComponents: .date) }
             if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
