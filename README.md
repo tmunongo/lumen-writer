@@ -34,6 +34,8 @@ Drag chapters to reorder them, or drag sheets within their chapter. Each row’s
 
 ## Format and comment while drafting
 
+Press **⇧⌘J** for **Manuscript → Find in Manuscript**, including in Focus. Type a title or phrase, use the arrow keys to choose a result, and press Return to open it. **⌘[** takes you back to the sheet and selection where you started.
+
 Use the **Format** toolbar menu for headings, subheadings, block quotations, bulleted lists, or body text. Press **⌘B** or **⌘I** to format selected words or switch emphasis on for the next words you type. Return continues a list. Return on an empty bullet ends it. The editor displays the formatted prose by default. Choose **Format → Show Markdown** to see the punctuation stored in your files.
 
 Select a passage and press **⇧⌘M**, or right-click and choose **Add Comment**. Save with **⌘Return**. Commented passages have a soft highlight. Open **Comments** in the toolbar or right-click a highlight to revisit the passage, edit the comment, or resolve it. Drafting and read-through share the same private comments.

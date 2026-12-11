@@ -5,7 +5,6 @@ struct SearchHit: Identifiable {
     var id: UUID
     var title: String
     var snippet: String
-    var range: NSRange?
 }
 
 @MainActor
@@ -35,6 +34,8 @@ final class Workspace: ObservableObject {
     var readerReturnSelection: NSRange?
     @Published var wordCount = 0
     var countTask: Task<Void, Never>?
+    @Published var finding = false
+    @Published var searchOrigin: (sheet: UUID, range: NSRange)?
     @Published var search = ""
     @Published var hits: [SearchHit] = []
     @Published var searching = false
@@ -115,7 +116,8 @@ final class Workspace: ObservableObject {
             book = loaded
             manifestBytes = bytes
             selected = nil
-            search = ""
+            finding = false; searchOrigin = nil
+            searchTask?.cancel(); hits = []; searching = false; search = ""
             message = nil
             let previous = UserDefaults.standard.string(forKey: "sheet-\(loaded.id)")
             let first = loaded.chapters.flatMap(\.sheets).first(where: { $0.id.uuidString == previous }) ?? loaded.chapters[0].sheets[0]
@@ -343,26 +345,11 @@ final class Workspace: ObservableObject {
 
     func runSearch() {
         searchTask?.cancel()
-        guard let files, let book, !search.isEmpty else { hits = []; searching = false; return }
-        let needle = search, active = selected, currentText = text
+        guard !search.isEmpty else { hits = []; searching = false; return }
+        let query = search
         searching = true
         searchTask = Task {
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-            let results = await Task.detached(priority: .userInitiated) {
-                var results: [SearchHit] = []
-                for chapter in book.chapters {
-                    for item in chapter.sheets {
-                        let content = item.id == active ? currentText : (try? files.readText(item)) ?? ""
-                        let match = (content as NSString).range(of: needle, options: [.caseInsensitive, .diacriticInsensitive])
-                        let title = chapter.title + " › " + item.title
-                        if match.location != NSNotFound || title.localizedCaseInsensitiveContains(needle) {
-                            let snippet = match.location == NSNotFound ? "" : (content as NSString).substring(with: (content as NSString).lineRange(for: match))
-                            results.append(SearchHit(id: item.id, title: title, snippet: snippet, range: match.location == NSNotFound ? nil : match))
-                        }
-                    }
-                }
-                return results
-            }.value
+            let results = await searchManuscript(query)
             guard !Task.isCancelled else { return }
             hits = results
             searching = false

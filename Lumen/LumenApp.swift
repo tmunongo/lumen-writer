@@ -63,6 +63,7 @@ struct ManuscriptCommands: Commands {
                 .disabled(model?.editable != true)
             Divider()
             if let model { DraftCommentCommand(model: model) }
+            if let model { ManuscriptSearchCommands(model: model).disabled(model.book == nil || model.reading) }
             Button("Manuscript Outline…") { model?.openOutline() }
                 .keyboardShortcut("o", modifiers: [.command, .option]).disabled(model?.book == nil)
             Button("Read Through Manuscript…") { model?.openReadThrough() }

@@ -50,7 +50,7 @@ struct WorkspaceView: View {
             }
         }
         .background(WindowLifetime(model: model).frame(width: 0, height: 0))
-        .focusedSceneValue(\.manuscript, model.outlining ? nil : model)
+        .focusedSceneValue(\.manuscript, model.outlining || model.finding ? nil : model)
         .onAppear { if !restored { restored = true; if model.book == nil { model.restore(bookmark) } } }
         .onChange(of: model.book?.id) { _, _ in bookmark = model.bookmark() }
         .onDisappear { model.attempt { try model.flush() }; model.rememberPosition() }
@@ -60,6 +60,9 @@ struct WorkspaceView: View {
             }
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
+        .sheet(isPresented: $model.finding, onDismiss: model.editor.focus) {
+            ManuscriptSearchView(model: model)
+        }
         .sheet(isPresented: $model.outlining, onDismiss: model.editor.focus) {
             let window = model.editor.view?.window?.contentLayoutRect.size ?? CGSize(width: 960, height: 680)
             OutlineView(model: model)
@@ -214,8 +217,7 @@ struct WorkspaceView: View {
                     if model.hits.isEmpty && !model.searching { Text("No matches").foregroundStyle(.secondary) }
                     ForEach(model.hits) { hit in
                         Button {
-                            model.select(hit.id)
-                            if let range = hit.range { DispatchQueue.main.async { model.editor.select(range) } }
+                            model.openSearchHit(hit, query: model.search)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(hit.title)

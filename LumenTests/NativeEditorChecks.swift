@@ -36,7 +36,7 @@ enum NativeEditorChecks {
         model.runSearch()
         let deadline = Date().addingTimeInterval(4)
         while model.hits.isEmpty && Date() < deadline { spin(0.05) }
-        try ManuscriptChecks.expect(model.hits.first?.id == model.selected && model.hits.first?.range != nil, "Search locates text in active sheet (query=\(model.search), hits=\(model.hits.count), searching=\(model.searching))")
+        try ManuscriptChecks.expect(model.hits.first?.id == model.selected && model.hits.first?.snippet.contains("foundations") == true, "Search locates text in active sheet (query=\(model.search), hits=\(model.hits.count), searching=\(model.searching))")
         model.search = ""
         model.runSearch()
         let marker = source.marker(number: 1)
@@ -213,6 +213,26 @@ enum NativeEditorChecks {
         model.openDraftFromOutline(nextChapter.sheets[0].id); spin(0.35)
         try ManuscriptChecks.expect(window.attachedSheet == nil && model.selected == nextChapter.sheets[0].id && model.editor.view?.string == "", "Opening another outline entry lands in its draft")
 
+        model.edit("The tide returns at dawn.")
+        let lookupTarget = nextChapter.sheets[0].id
+        let lookupOrigin = currentChapter.sheets[0].id
+        model.select(lookupOrigin); spin(0.12)
+        if !model.focus { model.toggleFocus(); spin(0.12) }
+        let originRange = NSRange(location: 12, length: 3)
+        model.editor.select(originRange)
+        model.finding = true; spin(0.35)
+        let searchWindow = try ReadThroughChecks.require(window.attachedSheet, "Find in Manuscript opens from Focus")
+        let field = try ReadThroughChecks.require(searchWindow.firstResponder as? NSTextView, "Find focuses the query field")
+        field.insertText("tide", replacementRange: field.selectedRange())
+        spin(0.5)
+        try sendKey("\u{F701}", code: 125, to: searchWindow)
+        try sendKey("\r", code: 36, to: searchWindow)
+        spin(0.35)
+        try ManuscriptChecks.expect(model.focus && window.attachedSheet == nil && model.selected == lookupTarget && editor.selectedRange() == NSRange(location: 4, length: 4), "Arrow and Return select a matching passage while staying in Focus")
+        model.returnFromSearch(); spin(0.15)
+        try ManuscriptChecks.expect(model.selected == lookupOrigin && editor.selectedRange() == originRange && window.firstResponder === editor, "Back restores the exact draft selection and typing focus")
+        model.select(lookupTarget); spin(0.12)
+
         let long = Array(repeating: "The tide rose at noon.", count: 5_000).joined(separator: "\n")
         model.edit(long); spin(0.35)
         guard let active = model.editor.view else { throw CheckFailure("Long chapter lost its editor") }
@@ -224,6 +244,14 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(model.text.hasSuffix(" End."), "Editing a 25,000-word chapter")
         print("Native insert into 25,000 words: \(Int(elapsed * 1000)) ms")
         try model.flush()
+    }
+
+    @MainActor private static func sendKey(_ characters: String, code: UInt16, to window: NSWindow) throws {
+        let event = try ReadThroughChecks.require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+            keyCode: code), "Could not create key event")
+        window.sendEvent(event)
     }
 
     @MainActor private static func readingPaper(in view: NSView?) -> NSTextView? {
