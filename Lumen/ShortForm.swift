@@ -137,16 +137,8 @@ struct ShortDraft {
         kind = book.kind
         parts = try chapter.sheets.map { sheet in
             let raw = try files.readText(sheet)
-            return Part(sheet: sheet, body: book.kind == .youtubeScript ? Self.spoken(raw) : raw)
+            return Part(sheet: sheet, body: book.kind == .youtubeScript ? ReadingTime.renderedProse(raw) : raw)
         }
-    }
-
-    private static func spoken(_ raw: String) -> String {
-        let text = raw.replacingOccurrences(of: #"(?m)^ {0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+"#,
-                                            with: "", options: .regularExpression)
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard let rendered = try? AttributedString(markdown: text, options: options) else { return text }
-        return String(rendered.characters)
     }
 
     var draftedParts: [Part] { parts.filter { !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
@@ -161,7 +153,7 @@ struct ShortDraft {
     }
 
     var narration: String { draftedParts.map(\.body).joined(separator: "\n\n") }
-    var spokenSeconds: Int { Int(ceil(Double(narration.split(whereSeparator: \.isWhitespace).count) * 60 / 150)) }
+    var spokenSeconds: Int { ReadingTime.seconds(forWords: narration.split(whereSeparator: \.isWhitespace).count, kind: .youtubeScript) }
 
     func shootingCopy(files: ProjectFiles) throws -> String {
         func html(_ text: String) -> String {

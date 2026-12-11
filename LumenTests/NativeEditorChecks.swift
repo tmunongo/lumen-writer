@@ -292,10 +292,24 @@ enum NativeEditorChecks {
         try model.addPrompts("Opening shot\nNotebook reveal")
         model.edit("See the mark above the ring?")
         try model.updatePart(model.selected!) { part, _ in part.shotNotes = "Cut to the close-up on ‘ring’." }
-        spin(0.2)
+        let script = try ReadThroughChecks.require(model.book, "Missing script project")
+        let beatGoal = WritingGoal(amount: 3, unit: .readingTime)
+        try model.setWritingGoal(beatGoal, replacing: nil, project: script.id, sheet: model.selected)
+        try model.setWritingGoal(WritingGoal(amount: 30, unit: .readingTime), replacing: nil, project: script.id)
+        spin(0.45)
+        try ManuscriptChecks.expect(model.goalCount(for: model.sheet) == 3, "A beat's duration tracks only its narration")
+        let secondBeat = script.chapters[0].sheets[1]
+        model.select(secondBeat.id)
+        model.edit("## [Watch the **tide**](https://example.org/tide).")
+        spin(0.45)
+        let estimate = try model.shortDraft().spokenSeconds
+        try ManuscriptChecks.expect(estimate == 4 && model.manuscriptCount(in: .readingTime) == estimate,
+                                    "The live script goal and rehearsal time agree across rendered beats and private shot notes")
+        try capture(window, name: "narration-goal")
         try ManuscriptChecks.expect(model.inspector && model.editor.view?.accessibilityLabel() == "Narration", "Script opens with narration and its shot margin")
         model.openReadThrough(); spin(0.35)
         try ManuscriptChecks.expect(window.attachedSheet != nil, "Script rehearsal opens in the writing window")
+        if let rehearsal = window.attachedSheet { try capture(rehearsal, name: "rehearsal-goal") }
         model.reading = false; spin(0.35)
     }
 

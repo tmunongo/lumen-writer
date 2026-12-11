@@ -82,6 +82,15 @@ enum ManuscriptChecks {
         let fullPage = halfPage + halfPage
         try expect(SheetCounts.zero[.pages] == 0 && halfPage[.pages] == 1 && fullPage[.pages] == 1 &&
                    (fullPage + SheetCounts("one"))[.pages] == 2, "Project pages round once after adding the words from each sheet")
+        try expect(fullPage[.readingTime, .book] == 60 && fullPage[.readingTime, .blogPost] == 60 &&
+                   fullPage[.readingTime, .youtubeScript] == 100, "Reading and narration use their displayed rates")
+        let oneWord = SheetCounts("word")
+        try expect((oneWord + oneWord)[.readingTime, .youtubeScript] == 1, "Project duration rounds after combining beats")
+        try expect(ReadingTime.target(from: " 5:30 ") == 330 && ReadingTime.target(from: "5") == 300 &&
+                   ReadingTime.target(from: "0:01") == 1 && ReadingTime.clock(3_605) == "60:05", "Duration input accepts minutes and m:ss")
+        for invalid in ["0", "0:00", "2:60", "-1", ":30", "2:", "1:02:03", "3.5", "\(Int.max):59"] {
+            try expect(ReadingTime.target(from: invalid) == nil, "Invalid or overflowing durations cannot be saved")
+        }
         try expect(SheetCounts("Dr. Lee waited. Did she leave? Yes!").sentences == 3 &&
                    SheetCounts("潮が満ちた。雨が降った。").sentences == 2 && SheetCounts(" \n\n").sentences == 0,
                    "Sentence goals recognize abbreviations, Unicode punctuation and empty lines")

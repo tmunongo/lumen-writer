@@ -113,8 +113,14 @@ struct ShortPreview: View {
                         Text("Shooting copy").tag(true)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     if let draft {
-                        Text(String(format: "≈ %d:%02d", draft.spokenSeconds / 60, draft.spokenSeconds % 60))
-                            .monospacedDigit().help("Estimated narration time at 150 words per minute")
+                        let seconds = draft.spokenSeconds
+                        let duration = if let goal = model.book?.writingGoal, goal.unit == .readingTime {
+                            goal.progress(seconds)
+                        } else {
+                            ReadingTime.clock(seconds)
+                        }
+                        Text("≈ \(duration)").monospacedDigit()
+                            .help("Estimated narration time at \(ReadingTime.wordsPerMinute(for: .youtubeScript)) words per minute")
                     }
                 } else { Text("Post preview").font(.headline) }
                 Spacer()

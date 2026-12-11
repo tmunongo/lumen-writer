@@ -50,6 +50,15 @@ struct WritingGoal: Codable, Hashable {
         return count == amount ? .met : .over
     }
 
+    var targetLabel: String {
+        if unit == .readingTime { return unit.format(amount) }
+        return "\(unit.format(amount)) \(unit.label(for: amount))"
+    }
+
+    func progress(_ count: Int?) -> String {
+        "\(count.map(unit.format) ?? "—") of \(targetLabel)"
+    }
+
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .autoupdatingCurrent
@@ -111,9 +120,9 @@ struct WritingGoalButton: View {
     var body: some View {
         let scope = sheet == nil ? "Project" : model.kind.partLabel
         let unit = goal?.unit ?? .words
-        let countText = count?.formatted() ?? "—"
-        let progress = goal.map { "\(countText) of \($0.amount.formatted()) \(unit.label(for: $0.amount))" }
-            ?? "\(countText) \(unit.label(for: count))"
+        let countText = count.map(unit.format) ?? "—"
+        let measure = unit == .readingTime ? unit.title(for: model.kind).lowercased() : unit.label(for: count)
+        let progress = goal?.progress(count) ?? "\(countText) \(measure)"
         let status = count.flatMap { goal?.status(at: $0) }
         let description = [progress, status?.label, goal?.daysLeft(on: .now).map(Self.countdown)].compactMap { $0 }.joined(separator: ", ")
         Button {
@@ -135,12 +144,12 @@ struct WritingGoalButton: View {
                     if let goal { GoalDial(count: count, goal: goal) }
                     VStack(alignment: .leading, spacing: 2) {
                         if let goal {
-                            Text("Goal · \(goal.amount.formatted()) \(unit.label(for: goal.amount))")
+                            Text("Goal · \(goal.targetLabel)")
                                 .font(.caption.weight(.medium)).foregroundStyle(captionColor)
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(countText).font(.system(size: 21, weight: .semibold)).monospacedDigit()
-                            Text(unit.label(for: count)).font(.callout).foregroundStyle(captionColor)
+                            Text(measure).font(.callout).foregroundStyle(captionColor)
                         }.lineLimit(1).minimumScaleFactor(0.7)
                         if let goal {
                             if let status, status != .below {
@@ -163,7 +172,7 @@ struct WritingGoalButton: View {
         .accessibilityValue(count == nil ? "Count unavailable" : description)
         .help(goal == nil ? "Set a \(scope.lowercased()) goal" : description + ". Click to edit.")
         .popover(isPresented: $editing, arrowEdge: sheet == nil ? .trailing : .top) {
-            WritingGoalForm(scope: scope, original: original) { updated in
+            WritingGoalForm(scope: scope, kind: model.kind, original: original) { updated in
                 try model.setWritingGoal(updated, replacing: original, project: book.id, sheet: sheet?.id)
                 editing = false
             }
@@ -192,7 +201,7 @@ struct SheetGoalDot: View {
 
     private var description: String {
         guard let count else { return "Goal count unavailable" }
-        return "\(goal.status(at: count).label) · \(count.formatted()) of \(goal.amount.formatted()) \(goal.unit.label(for: goal.amount))"
+        return "\(goal.status(at: count).label) · \(goal.progress(count))"
     }
 
     var body: some View {
@@ -248,6 +257,7 @@ private struct GoalDial: View {
 
 private struct WritingGoalForm: View {
     let scope: String
+    let kind: ProjectKind
     let original: WritingGoal?
     let save: (WritingGoal?) throws -> Void
     @Environment(\.dismiss) private var dismiss
@@ -258,28 +268,36 @@ private struct WritingGoalForm: View {
     @State private var date: Date
     @State private var error: String?
 
-    init(scope: String, original: WritingGoal?, save: @escaping (WritingGoal?) throws -> Void) {
+    init(scope: String, kind: ProjectKind, original: WritingGoal?, save: @escaping (WritingGoal?) throws -> Void) {
         self.scope = scope
+        self.kind = kind
         self.original = original
         self.save = save
         _unit = State(initialValue: original?.unit ?? .words)
-        _input = State(initialValue: original?.amount.formatted() ?? "")
+        _input = State(initialValue: original.map { $0.unit.format($0.amount) } ?? "")
         _dated = State(initialValue: original?.deadline != nil)
         _date = State(initialValue: original?.deadline.flatMap { WritingGoal.calendar.date(from: $0) } ?? .now)
     }
 
     var body: some View {
-        let target = WritingGoal.target(from: input)
+        let timed = unit == .readingTime
+        let target = timed ? ReadingTime.target(from: input) : WritingGoal.target(from: input)
+        let fieldLabel = timed ? "Target duration" : "Target \(unit.rawValue)"
         VStack(alignment: .leading, spacing: 12) {
             Text("\(scope) Goal").font(.headline)
             Picker("Measure", selection: $unit) {
-                ForEach(GoalUnit.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                ForEach(GoalUnit.allCases, id: \.self) { Text($0.title(for: kind)).tag($0) }
             }.pickerStyle(.menu)
-            LabeledContent("Target \(unit.rawValue)") {
-                TextField("e.g. \(500.formatted())", text: $input)
-                    .accessibilityLabel("Target \(unit.rawValue)").focused($enteringTarget)
+                .onChange(of: unit) { previous, next in
+                    if previous == .readingTime || next == .readingTime {
+                        input = original.flatMap { $0.unit == next ? next.format($0.amount) : nil } ?? ""
+                    }
+                }
+            LabeledContent(fieldLabel) {
+                TextField(timed ? "e.g. 5:30" : "e.g. 500", text: $input)
+                    .accessibilityLabel(fieldLabel).focused($enteringTarget)
             }
-            if let hint = unit.hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
+            if let hint = unit.hint(for: kind) { Text(hint).font(.caption).foregroundStyle(.secondary) }
             Toggle("Set a deadline", isOn: $dated)
             if dated { DatePicker("Due date", selection: $date, displayedComponents: .date) }
             if let error { Text(error).font(.callout).foregroundStyle(.secondary) }

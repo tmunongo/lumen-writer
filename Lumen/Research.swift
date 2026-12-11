@@ -27,6 +27,11 @@ struct Source: Codable, Identifiable, Equatable {
     }
 
     static let markerPattern = try! NSRegularExpression(pattern: #"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]"#)
+    static func removingMarkers(from text: String) -> String {
+        guard text.contains("[^") else { return text }
+        return markerPattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+    }
+
     static func id(at offset: Int, in text: String) -> UUID? {
         let string = text as NSString
         guard offset <= string.length else { return nil }

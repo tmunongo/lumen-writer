@@ -40,7 +40,7 @@ final class Workspace: ObservableObject {
 
     func count(for sheet: Sheet, unit: GoalUnit) -> Int? {
         let counts = sheet.id == selected ? (editable ? activeCounts : nil) : savedCounts[sheet.file]
-        return counts?[unit]
+        return counts?[unit, kind]
     }
 
     func goalCount(for sheet: Sheet?) -> Int? {
@@ -50,7 +50,7 @@ final class Workspace: ObservableObject {
 
     func manuscriptCount(in unit: GoalUnit) -> Int? {
         guard editable, let activeCounts, let otherCounts else { return nil }
-        return (activeCounts + otherCounts)[unit]
+        return (activeCounts + otherCounts)[unit, kind]
     }
 
     var manuscriptWordCount: Int? { manuscriptCount(in: .words) }

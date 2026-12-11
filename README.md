@@ -25,6 +25,8 @@ Click the count at the foot of the editor to set a goal for just that sheet, bul
 
 A dot beside each sheet with a goal shows the same status in the sidebar, search results and manuscript outline. Hover over it for the exact count. With macOS **Differentiate without color** enabled, the dot also changes shape.
 
+Choose **Reading time** in a book or blog post, or **Narration time** in a YouTube script. Enter whole minutes or a duration like **5:30**. Lumen estimates 250 words per minute for silent reading and 150 for narration.
+
 ## Draft a blog post
 
 Choose **Blog Post** and type or paste one outline bullet per line. Select any bullet in the sidebar to draft its paragraph. Drag a bullet to move the prose with it. Turn on **Publish as subheading** for a bullet you want readers to see. Use **Project Actions → Edit Headline** to change the article title.
@@ -35,7 +37,7 @@ Open **Preview Post** to read the article in order. Its **Export** menu can copy
 
 Choose **YouTube Script** and paste the beats in playback order. Select a beat to write its narration. Beside it, edit **Shot notes** and attach PNG or JPEG reference visuals. Lumen copies the images into the project’s **Visuals** folder. Drag a beat to move its narration, notes and visuals together.
 
-Open **Rehearse Script** to read the spoken lines and see an estimated duration at 150 words per minute. Switch to **Shooting copy** to see each beat beside its cues. Export the narration as plain text or the shooting copy as a standalone HTML file with embedded images.
+Open **Rehearse Script** to read the spoken lines and see the estimated runtime alongside your project’s narration target. Only the narration contributes to runtime. Switch to **Shooting copy** to see each beat beside its cues. Export the narration as plain text or the shooting copy as a standalone HTML file with embedded images.
 
 ## Write a chapter
 
