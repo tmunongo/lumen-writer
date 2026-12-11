@@ -6,6 +6,7 @@ struct CheckMain {
         do {
             try ManuscriptChecks.run()
             try OutlineChecks.run()
+            try ShortFormChecks.run()
             try NativeEditorChecks.run()
             try ReadThroughChecks.run()
             print("Manuscript checks passed")

@@ -62,6 +62,7 @@ final class Workspace: ObservableObject {
     var lastInspector = false
     var chapter: Chapter? { book?.chapters.first { chapter in chapter.sheets.contains { $0.id == selected } } }
     var sheet: Sheet? { chapter?.sheets.first { $0.id == selected } }
+    var kind: ProjectKind { book?.kind ?? .book }
 
     let recoveryRoot: URL
     init(recoveryRoot: URL = ProjectFiles.recoveryFolder) {
@@ -76,20 +77,32 @@ final class Workspace: ObservableObject {
 
     func chooseProject(new: Bool) {
         let panel: NSSavePanel
+        let kinds = ProjectKind.allCases
+        let picker = NSPopUpButton()
         if new {
             panel = NSSavePanel()
-            panel.title = "Create Manuscript"
-            panel.nameFieldStringValue = "Untitled Manuscript"
+            panel.title = "New Project"
+            panel.nameFieldStringValue = "Untitled"
+            picker.addItems(withTitles: kinds.map(\.label))
+            picker.setAccessibilityLabel("Project type")
+            let accessory = NSStackView(views: [NSTextField(labelWithString: "Project type"), picker])
+            accessory.spacing = 10
+            accessory.frame.size = accessory.fittingSize
+            panel.accessoryView = accessory
             panel.prompt = "Create"
         } else {
             let open = NSOpenPanel()
             open.canChooseDirectories = true
             open.canChooseFiles = false
-            open.title = "Open Manuscript Folder"
+            open.title = "Open Project Folder"
             panel = open
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        attempt { try openProject(url, create: new) }
+        let kind = new ? kinds[picker.indexOfSelectedItem] : .book
+        attempt {
+            try openProject(url, create: new, kind: kind)
+            if new && kind != .book { naming = .prompts(kind) }
+        }
     }
 
     func restore(_ bookmark: Data?) {
@@ -103,7 +116,7 @@ final class Workspace: ObservableObject {
         catch { message = "Open the manuscript folder again to restore access. " + error.localizedDescription }
     }
 
-    func openProject(_ url: URL, create: Bool = false, recordRecent: Bool = true) throws {
+    func openProject(_ url: URL, create: Bool = false, kind: ProjectKind = .book, recordRecent: Bool = true) throws {
         if files?.root == url { return }
         guard !Self.windows.allObjects.contains(where: { $0 !== self && $0.files?.root.standardizedFileURL == url.standardizedFileURL }) else { throw ManuscriptError.busy }
         try flush()
@@ -111,7 +124,7 @@ final class Workspace: ObservableObject {
         let access = url.startAccessingSecurityScopedResource()
         do {
             let disk = ProjectFiles(root: url, recoveryRoot: recoveryRoot)
-            if create { try disk.create() }
+            if create { try disk.create(kind: kind) }
             let (loaded, bytes) = try disk.load()
             monitor?.stop(); monitor = nil
             refreshTask?.cancel(); changedFiles.removeAll()
@@ -120,6 +133,9 @@ final class Workspace: ObservableObject {
             reading = false; commentLocations = [:]; revisionNotes = []; editingNote = nil; commentForm = nil; readerReturnSelection = nil
             outlining = false; outlineNotes = [:]
             savedCounts.removeAll()
+            if loaded.kind != self.kind {
+                focus = false; inspector = loaded.kind == .youtubeScript; revising = false; lastInspector = false
+            }
             files = disk
             book = loaded
             manifestBytes = bytes
@@ -268,6 +284,7 @@ final class Workspace: ObservableObject {
     }
 
     func add(chapter newChapter: Bool, title: String, to parent: UUID? = nil, selectNew: Bool = true) throws {
+        guard !newChapter || kind == .book else { throw CheckInput("Add a point to this draft using \(kind.addPromptsLabel).") }
         let item = Sheet(title: newChapter ? "Opening" : title, fileLabel: title)
         let destination = parent ?? chapter?.id
         try changeBook { book, disk in

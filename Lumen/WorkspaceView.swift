@@ -3,6 +3,7 @@ import AppKit
 
 enum Naming: Identifiable {
     case chapter, sheet, split, rename(UUID, String)
+    case prompts(ProjectKind), projectTitle(UUID, String), shots(UUID, String)
     var id: String { String(describing: self) }
     var label: String {
         switch self {
@@ -10,6 +11,9 @@ enum Naming: Identifiable {
         case .sheet: "New Sheet"
         case .split: "Split at Caret"
         case .rename: "Rename"
+        case .prompts(let kind): kind.addPromptsLabel
+        case .projectTitle: "Edit Project Title"
+        case .shots: "Shot Notes"
         }
     }
 }
@@ -34,8 +38,8 @@ struct WorkspaceView: View {
                         .resizable().frame(width: 100, height: 100).accessibilityHidden(true)
                     Text("Lumen").font(.system(size: 42, weight: .medium, design: .serif))
                     HStack {
-                        Button("Open Manuscript…") { model.chooseProject(new: false) }
-                        Button("New Manuscript…") { model.chooseProject(new: true) }.keyboardShortcut(.defaultAction)
+                        Button("Open Project…") { model.chooseProject(new: false) }
+                        Button("New Project…") { model.chooseProject(new: true) }.keyboardShortcut(.defaultAction)
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -51,10 +55,11 @@ struct WorkspaceView: View {
         }
         .background(WindowLifetime(model: model).frame(width: 0, height: 0))
         .focusedSceneValue(\.manuscript, model.outlining || model.finding ? nil : model)
+        .focusedSceneValue(\.projectKind, model.book?.kind)
         .onAppear { if !restored { restored = true; if model.book == nil { model.restore(bookmark) } } }
         .onChange(of: model.book?.id) { _, _ in bookmark = model.bookmark() }
         .onDisappear { model.attempt { try model.flush() }; model.rememberPosition() }
-        .alert("Manuscript", isPresented: Binding(get: { !model.outlining && model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("Lumen", isPresented: Binding(get: { !model.outlining && !(model.reading && model.kind != .book) && model.message != nil }, set: { if !$0 { model.message = nil } })) {
             if model.message?.localizedCaseInsensitiveContains("recovery") == true {
                 Button("Open Recovery Folder") { model.openRecovery(); model.message = nil }
             }
@@ -70,20 +75,35 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $model.reading, onDismiss: model.finishReadThrough) {
             let window = model.editor.view?.window?.contentLayoutRect.size ?? CGSize(width: 960, height: 680)
-            ReadingView(model: model)
-                .frame(width: min(980, max(600, window.width - 44)), height: min(740, max(360, window.height - 52)))
+            Group {
+                if model.kind == .book { ReadingView(model: model) }
+                else { ShortPreview(model: model) }
+            }.frame(width: min(980, max(600, window.width - 44)), height: min(740, max(360, window.height - 52)))
         }
         .sheet(item: $model.commentForm, onDismiss: model.editor.focus) { draft in
             DraftCommentForm(model: model, draft: draft)
         }
-        .sheet(item: $model.naming) { action in
+        .sheet(item: $model.naming, onDismiss: model.editor.focus) { action in
             NameForm(action: action) { title in
-                model.attempt {
-                    switch action {
-                    case .chapter: try model.add(chapter: true, title: title)
-                    case .sheet: try model.add(chapter: false, title: title)
-                    case .split: try model.split(title: title)
-                    case .rename(let id, _): try model.rename(id, title: title)
+                switch action {
+                case .chapter: try model.add(chapter: true, title: title)
+                case .sheet: try model.add(chapter: false, title: title)
+                case .split: try model.split(title: title)
+                case .rename(let id, _): try model.rename(id, title: title)
+                case .prompts: try model.addPrompts(title)
+                case .projectTitle(let id, let original):
+                    try model.changeBook { book, _ in
+                        guard book.id == id, book.title == original else {
+                            throw CheckInput("The project title changed elsewhere. Reopen it to see the current title.")
+                        }
+                        book.title = title
+                    }
+                case .shots(let id, let original):
+                    try model.updatePart(id) { part, _ in
+                        guard part.shotNotes ?? "" == original else {
+                            throw CheckInput("These shot notes changed elsewhere. Copy your edits and reopen the notes.")
+                        }
+                        part.shotNotes = title.isEmpty ? nil : title
                     }
                 }
             }
@@ -100,6 +120,7 @@ struct WorkspaceView: View {
                 if model.inspector && !model.focus {
                     Group {
                         if model.revising { RevisionMargin(model: model) }
+                        else if model.kind == .youtubeScript, let sheet = model.sheet { ShotMargin(model: model, sheet: sheet) }
                         else { ResearchMargin(model: model) }
                     }.frame(minWidth: 234, idealWidth: 285, maxWidth: 305, maxHeight: .infinity)
                         .background(Color(nsColor: .windowBackgroundColor))
@@ -108,7 +129,7 @@ struct WorkspaceView: View {
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .navigationTitle(model.book?.title ?? "Lumen")
-        .navigationSubtitle(model.focus ? "" : model.chapter?.title ?? "")
+        .navigationSubtitle(model.focus ? "" : model.kind == .book ? model.chapter?.title ?? "" : model.kind.label)
         .onChange(of: model.focus) { _, flag in
             if flag { savedVisibility = visibility; visibility = .detailOnly } else { visibility = savedVisibility }
         }
@@ -121,7 +142,7 @@ struct WorkspaceView: View {
                     Button("Add Comment to Selection…") { model.addDraftComment() }
                         .disabled(!model.hasPassageSelection || !model.editable)
                     if !model.sheetComments.isEmpty {
-                        Section("On This Sheet") {
+                        Section("On This " + model.kind.partLabel) {
                             ForEach(model.sheetComments) { note in
                                 Button(String(note.comment.prefix(64))) { model.showDraftComment(note) }
                             }
@@ -129,21 +150,27 @@ struct WorkspaceView: View {
                     }
                     let others = model.revisionNotes.filter { (model.commentLocations[$0.id] ?? $0.anchor.sheetID) != model.selected }
                     if !others.isEmpty {
-                        Menu("Other Sheets") {
+                        Menu("Other " + model.kind.partLabel + "s") {
                             ForEach(others) { note in
                                 Button(String(note.comment.prefix(64))) { model.showDraftComment(note) }
                             }
                         }
                     }
                 }.help("Comment on a selection or revisit a saved comment")
-                Button("Read Through", systemImage: "book.pages") { model.openReadThrough() }.help("Read the full manuscript and leave revision notes")
-                Button("Chapter Research", systemImage: "sidebar.right") { model.showInspector(revision: false) }
-                    .help("Show chapter notes and sources")
-                Menu("Manuscript Actions", systemImage: "ellipsis.circle") {
-                    Button("New Chapter…") { model.naming = .chapter }
-                    Button("New Sheet…") { model.naming = .sheet }
-                    Button("Revise Sheet") { model.showInspector(revision: true) }
-                    Button("Split at Caret…") { model.naming = .split }
+                Button(model.kind == .book ? "Read Through" : model.kind.previewLabel, systemImage: "book.pages") { model.openReadThrough() }
+                if model.kind != .blogPost {
+                    Button(model.kind == .book ? "Chapter Research" : "Shots and Visuals", systemImage: "sidebar.right") { model.showInspector(revision: false) }
+                }
+                Menu(model.kind == .book ? "Manuscript Actions" : "Project Actions", systemImage: "ellipsis.circle") {
+                    if model.kind == .book {
+                        Button("New Chapter…") { model.naming = .chapter }
+                        Button("New Sheet…") { model.naming = .sheet }
+                        Button("Split at Caret…") { model.naming = .split }
+                    } else if let book = model.book {
+                        Button(model.kind == .blogPost ? "Edit Headline…" : "Edit Script Title…") { model.naming = .projectTitle(book.id, book.title) }
+                        ShortExportItems(model: model)
+                    }
+                    Button(model.kind == .book ? "Revise Sheet" : "Revise Draft") { model.showInspector(revision: true) }
                     Button("Import Markdown…") { model.importDrafts() }
                     Divider()
                     Button("Increase Type Size") { size = min(34, size + 1) }
@@ -160,6 +187,19 @@ struct WorkspaceView: View {
     @ViewBuilder private var writingPane: some View {
         if let sheet = model.sheet {
             VStack(spacing: 0) {
+                if model.kind != .book && !model.focus {
+                    HStack {
+                        Button(sheet.title.isEmpty ? "Name this point…" : sheet.title) { model.naming = .rename(sheet.id, sheet.title) }
+                            .buttonStyle(.plain).font(.headline).help("Rename this point")
+                        Spacer()
+                        if model.kind == .blogPost && !sheet.title.isEmpty {
+                            Toggle("Publish as subheading", isOn: Binding(get: { sheet.publishHeading == true }, set: { flag in
+                                model.attempt { try model.updatePart(sheet.id) { part, _ in part.publishHeading = flag } }
+                            })).controlSize(.small)
+                        }
+                    }.padding(.horizontal, 18).padding(.vertical, 10)
+                    Divider()
+                }
                 if let note = model.editingNote, !model.focus {
                     HStack(alignment: .firstTextBaseline) {
                         Image(systemName: "note.text").accessibilityHidden(true)
@@ -172,7 +212,7 @@ struct WorkspaceView: View {
                     }.controlSize(.small).padding(10)
                     Divider()
                 }
-                ManuscriptEditor(identity: sheet.id.uuidString, text: model.text, position: model.caret,
+                ManuscriptEditor(identity: sheet.id.uuidString, accessibilityLabel: model.kind.editorLabel, text: model.text, position: model.caret,
                                  size: size, columns: columns, showMarkup: showMarkup, editable: model.editable, handle: model.editor,
                                  sheet: sheet, comments: model.sheetComments.filter { $0.anchor.backingID == sheet.file || model.commentLocations[$0.id] == sheet.id },
                                  addComment: model.addDraftComment,
@@ -183,7 +223,7 @@ struct WorkspaceView: View {
                         Text(model.dirty ? "Saving…" : model.cloudStatus)
                         Spacer()
                         HStack(spacing: 4) {
-                            Text("This sheet ·")
+                            Text("This \(model.kind.partLabel.lowercased()) ·")
                             countLabel(model.editable ? model.wordCount : nil)
                         }.accessibilityElement(children: .combine)
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
@@ -202,31 +242,35 @@ struct WorkspaceView: View {
                 } icon: {
                     Image(systemName: "text.alignleft").font(.caption).foregroundStyle(.secondary)
                 }
-                .accessibilityLabel("Manuscript word count")
+                .accessibilityLabel(model.kind == .book ? "Manuscript word count" : "Project word count")
                 .accessibilityValue(countLabel(model.manuscriptWordCount))
-                .help("Total words across all manuscript sheets. An exact total requires all sheets to be available.")
+                .help("Total words across the project. An exact total requires all drafts to be available.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 14)
             Divider().padding(.horizontal, 12)
-            Button { model.openOutline() } label: {
-                Label("Manuscript Outline", systemImage: "list.bullet.indent").frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.borderless).padding(.horizontal, 14).padding(.top, 12)
+            if model.kind == .book {
+                Button { model.openOutline() } label: {
+                    Label("Manuscript Outline", systemImage: "list.bullet.indent").frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.borderless).padding(.horizontal, 14).padding(.top, 12)
                 .help("Plan chapters and sheets").accessibilityIdentifier("show-manuscript-outline")
-            TextField("Search manuscript", text: $model.search)
+            }
+            TextField(model.kind == .book ? "Search manuscript" : "Search draft", text: $model.search)
                 .textFieldStyle(.roundedBorder).padding([.horizontal, .top], 10)
                 .onChange(of: model.search) { _, _ in model.runSearch() }
             List {
                 if model.search.isEmpty {
                     ForEach(model.book?.chapters ?? []) { chapter in
-                        SidebarRow(title: chapter.title, isChapter: true, active: model.chapter?.id == chapter.id && chapter.sheets.count == 1) {
-                            model.select(chapter.sheets[0].id)
+                        if model.kind == .book {
+                            SidebarRow(title: chapter.title, isChapter: true, active: model.chapter?.id == chapter.id && chapter.sheets.count == 1) {
+                                model.select(chapter.sheets[0].id)
+                            }
+                            .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, naming: $model.naming))
                         }
-                        .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, naming: $model.naming))
-                        if chapter.sheets.count > 1 {
+                        if model.kind != .book || chapter.sheets.count > 1 {
                             ForEach(chapter.sheets) { item in
-                                SidebarRow(title: item.title, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
-                                .padding(.leading, 12)
+                                SidebarRow(title: item.title.isEmpty ? "Draft" : item.title, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
+                                .padding(.leading, model.kind == .book ? 12 : 0)
                                 .modifier(RowActions(model: model, id: item.id, title: item.title, naming: $model.naming))
                             }
                         }
@@ -246,7 +290,9 @@ struct WorkspaceView: View {
                 }
             }.listStyle(.sidebar)
             HStack {
-                Button("Add Chapter", systemImage: "plus") { model.naming = .chapter }
+                Button(model.kind == .book ? "Add Chapter" : model.kind.addPromptsLabel, systemImage: "plus") {
+                    model.naming = model.kind == .book ? .chapter : .prompts(model.kind)
+                }
                 Spacer()
             }.buttonStyle(.borderless).padding(12)
         }
@@ -311,20 +357,41 @@ private struct RowActions: ViewModifier {
 
 private struct NameForm: View {
     let action: Naming
-    let save: (String) -> Void
+    let save: (String) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
+    @State private var error: String?
+    @FocusState private var focused: Bool
+    private var multiline: Bool {
+        switch action { case .prompts, .shots: true; default: false }
+    }
+    private var allowsEmpty: Bool { if case .shots = action { true } else { false } }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(action.label).font(.headline)
-            TextField("Title", text: $title)
+            if multiline {
+                if case .prompts = action { Text("Type or paste one point per line.").foregroundStyle(.secondary) }
+                TextEditor(text: $title).frame(height: 150).focused($focused).accessibilityLabel(action.label)
+            } else {
+                TextField("Title", text: $title).focused($focused)
+            }
+            if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { save(title.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Save") {
+                    do { try save(title.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
+                    catch { self.error = error.localizedDescription }
+                }.keyboardShortcut(.return, modifiers: multiline ? .command : [])
+                    .disabled(!allowsEmpty && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(22).frame(width: 340)
-        .onAppear { if case .rename(_, let name) = action { title = name } }
+        .onAppear {
+            switch action {
+            case .rename(_, let name), .projectTitle(_, let name), .shots(_, let name): title = name
+            default: break
+            }
+            focused = true
+        }
     }
 }

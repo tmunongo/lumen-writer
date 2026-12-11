@@ -1,6 +1,6 @@
 # Lumen for Mac
 
-Lumen is a native, local-first writing app for long-form nonfiction. Write in chapters, keep research beside the argument it supports, and compile a manuscript with source notes. Requires macOS 15 or later.
+Lumen is a native, local-first writing app for blog posts, YouTube scripts and books. Choose a project type in **File → New Project**. Existing manuscripts open as books. Requires macOS 15 or later.
 
 ![Lumen showing a chapter, a numbered source note and its research margin](docs/workspace.png)
 
@@ -15,11 +15,23 @@ open build/Lumen.app
 
 The script signs the app locally for use on this Mac. For development in Xcode, open `Lumen.xcodeproj`, choose the Lumen scheme and run it.
 
+## Draft a blog post
+
+Choose **Blog Post** and type or paste one outline bullet per line. Select any bullet in the sidebar to draft its paragraph. Drag a bullet to move the prose with it. Turn on **Publish as subheading** for a bullet you want readers to see. Use **Project Actions → Edit Headline** to change the article title.
+
+Open **Preview Post** to read the article in order. Its **Export** menu can copy or save Markdown, including inline links and lists you wrote in the body. Unfinished bullets and private prompts stay in the project.
+
+## Write a YouTube script
+
+Choose **YouTube Script** and paste the beats in playback order. Select a beat to write its narration. Beside it, edit **Shot notes** and attach PNG or JPEG reference visuals. Lumen copies the images into the project’s **Visuals** folder. Drag a beat to move its narration, notes and visuals together.
+
+Open **Rehearse Script** to read the spoken lines and see an estimated duration at 150 words per minute. Switch to **Shooting copy** to see each beat beside its cues. Export the narration as plain text or the shooting copy as a standalone HTML file with embedded images.
+
 ## Write a chapter
 
 The sidebar shows the manuscript’s total word count directly under its title. The editor footer shows the current sheet’s count.
 
-1. Choose **New Manuscript** and pick a location. To sync between Macs, create it in iCloud Drive and open that same folder on the other Mac. In Finder, choose **Keep Downloaded** for a project you intend to take offline.
+1. Choose **New Project**, select **Book** and pick a location. To sync between Macs, create it in iCloud Drive and open that same folder on the other Mac. In Finder, choose **Keep Downloaded** for a project you intend to take offline.
 2. Click a chapter and start typing. **File → Import Markdown** copies selected UTF-8 drafts into the current chapter. **Manuscript → Split at Caret** breaks a long draft into sheets. Drag chapters or sheets to reorder them, or use the Move commands.
 3. Open **Manuscript → Chapter Research**. Save a quotation or a takeaway, with its author, title, web address or page. **Use Existing Source** attaches an excerpt to another chapter with a separate takeaway.
 4. **Insert Source Note** adds a numbered marker at the caret. Command-click the note, or use **Show Source at Caret**, to see the excerpt. **Return to Writing** brings you back to the original position.

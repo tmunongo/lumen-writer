@@ -13,7 +13,7 @@ extension Workspace {
                     let content = sheet.id == active ? currentText : (try? files.readText(sheet)) ?? ""
                     let raw = content as NSString
                     let match = raw.range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
-                    let title = chapter.title + " › " + sheet.title
+                    let title = book.kind == .book ? chapter.title + " › " + sheet.title : sheet.title
                     if match.location != NSNotFound {
                         hits.append(SearchHit(id: sheet.id, title: title, snippet: raw.substring(with: raw.lineRange(for: match))))
                     } else if title.localizedCaseInsensitiveContains(query) {
@@ -68,7 +68,7 @@ struct ManuscriptSearchCommands: View {
     @ObservedObject var model: Workspace
 
     var body: some View {
-        Button("Find in Manuscript…") { model.finding = true }
+        Button(model.kind == .book ? "Find in Manuscript…" : "Find in Draft…") { model.finding = true }
             .keyboardShortcut("j", modifiers: [.command, .shift])
         Button("Back to Writing Position") { model.returnFromSearch() }
             .keyboardShortcut("[")
@@ -88,9 +88,9 @@ struct ManuscriptSearchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Find in Manuscript").font(.headline)
-            TextField("Chapter, sheet, or passage", text: $query)
-                .accessibilityLabel("Search manuscript").focused($typing)
+            Text(model.kind == .book ? "Find in Manuscript" : "Find in Draft").font(.headline)
+            TextField(model.kind == .book ? "Chapter, sheet, or passage" : "Point or passage", text: $query)
+                .accessibilityLabel("Search draft").focused($typing)
                 .onKeyPress(.upArrow) { step(-1); return .handled }
                 .onKeyPress(.downArrow) { step(1); return .handled }
                 .onSubmit(openSelection)

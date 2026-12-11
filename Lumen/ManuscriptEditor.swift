@@ -30,6 +30,7 @@ final class EditorHandle: ObservableObject {
 
 struct ManuscriptEditor: NSViewRepresentable {
     let identity: String
+    let accessibilityLabel: String
     let text: String
     let position: NSRange
     let size: CGFloat
@@ -54,7 +55,6 @@ struct ManuscriptEditor: NSViewRepresentable {
         scroll.drawsBackground = false
         let editor = WritingTextView(usingTextLayoutManager: true)
         editor.identifier = NSUserInterfaceItemIdentifier("manuscript")
-        editor.setAccessibilityLabel("Manuscript text")
         editor.isRichText = false
         editor.isAutomaticTextReplacementEnabled = true
         editor.allowsUndo = true
@@ -96,6 +96,7 @@ struct ManuscriptEditor: NSViewRepresentable {
         let newSize = coordinator.size != size
         coordinator.size = size
         if newDocument || (!editor.hasMarkedText() && editor.string != text) {
+            editor.setAccessibilityLabel(accessibilityLabel)
             editor.resetTypingFormat()
             let oldSelection = newDocument ? position : editor.selectedRange()
             editor.breakUndoCoalescing()

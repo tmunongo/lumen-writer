@@ -254,6 +254,27 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(model.text.hasSuffix(" End."), "Editing a 25,000-word chapter")
         print("Native insert into 25,000 words: \(Int(elapsed * 1000)) ms")
         try model.flush()
+
+        try model.openProject(root.appending(path: "Post"), create: true, kind: .blogPost, recordRecent: false)
+        try model.addPrompts("- Start at the quay\n- Describe the ring")
+        model.edit("Along the quay.\n\n🌊 A pale line.")
+        spin(0.2)
+        try ManuscriptChecks.expect(model.editor.view?.accessibilityLabel() == "Article text", "Blog opens in the article editor")
+        model.openReadThrough(); spin(0.35)
+        try ManuscriptChecks.expect(window.attachedSheet != nil, "Post preview opens in the writing window")
+        let paragraph = (model.text as NSString).range(of: "🌊 A pale line.")
+        model.editPreviewPart(try model.shortDraft().parts[0], paragraph: paragraph); spin(0.35)
+        try ManuscriptChecks.expect(window.attachedSheet == nil && model.editor.view?.selectedRange() == paragraph, "Preview returns to the chosen paragraph")
+
+        try model.openProject(root.appending(path: "Video"), create: true, kind: .youtubeScript, recordRecent: false)
+        try model.addPrompts("Opening shot\nNotebook reveal")
+        model.edit("See the mark above the ring?")
+        try model.updatePart(model.selected!) { part, _ in part.shotNotes = "Cut to the close-up on ‘ring’." }
+        spin(0.2)
+        try ManuscriptChecks.expect(model.inspector && model.editor.view?.accessibilityLabel() == "Narration", "Script opens with narration and its shot margin")
+        model.openReadThrough(); spin(0.35)
+        try ManuscriptChecks.expect(window.attachedSheet != nil, "Script rehearsal opens in the writing window")
+        model.reading = false; spin(0.35)
     }
 
     @MainActor private static func sendKey(_ characters: String, code: UInt16, to window: NSWindow) throws {

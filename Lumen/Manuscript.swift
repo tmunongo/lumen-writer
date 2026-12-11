@@ -5,6 +5,9 @@ struct Sheet: Codable, Identifiable, Hashable {
     var title: String
     var file = UUID()
     var fileLabel: String?
+    var publishHeading: Bool?
+    var shotNotes: String?
+    var visuals: [ReferenceVisual]?
 
     init(title: String, fileLabel: String? = nil) {
         self.title = title
@@ -36,6 +39,8 @@ struct Manuscript: Codable, Equatable {
     var title: String
     var chapters: [Chapter]
     var sources: [Source]?
+    var projectKind: ProjectKind?
+    var kind: ProjectKind { projectKind ?? .book }
 }
 
 enum ManuscriptError: LocalizedError {
@@ -119,7 +124,8 @@ struct ProjectFiles {
         guard let bytes = try read(manifest) else { throw ManuscriptError.invalid }
         let book = try JSONDecoder().decode(Manuscript.self, from: bytes)
         let sheets = book.chapters.flatMap(\.sheets)
-        guard book.version == 1, !book.chapters.isEmpty, book.chapters.allSatisfy({ !$0.sheets.isEmpty }),
+        let validFormat = book.kind == .book ? book.version == 1 : book.version == 2 && book.chapters.count == 1
+        guard validFormat, !book.chapters.isEmpty, book.chapters.allSatisfy({ !$0.sheets.isEmpty }),
               Set(book.chapters.map(\.id)).count == book.chapters.count,
               Set(sheets.map(\.id)).count == sheets.count, Set(sheets.map(\.file)).count == sheets.count
         else { throw ManuscriptError.invalid }
@@ -135,16 +141,19 @@ struct ProjectFiles {
         return bytes
     }
 
-    func create() throws {
+    func create(kind: ProjectKind = .book) throws {
         guard !FileManager.default.fileExists(atPath: root.path) else { throw ManuscriptError.exists }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         for name in ["Sheets", "Notes"] {
             try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: false)
         }
-        let first = Sheet(title: "Opening", fileLabel: "Chapter One")
-        let chapter = Chapter(title: "Chapter One", sheets: [first])
+        let title = root.lastPathComponent
+        let container = kind == .book ? "Chapter One" : title
+        let first = Sheet(title: kind == .book ? "Opening" : "", fileLabel: container)
+        let chapter = Chapter(title: container, sheets: [first])
         try write(Data(), to: sheet(first), replacing: nil)
-        try save(Manuscript(title: root.lastPathComponent, chapters: [chapter]), replacing: nil)
+        try save(Manuscript(version: kind == .book ? 1 : 2, title: title, chapters: [chapter],
+                            projectKind: kind == .book ? nil : kind), replacing: nil)
     }
 
     func readText(_ item: Sheet) throws -> String {
