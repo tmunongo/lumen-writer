@@ -69,5 +69,28 @@ enum OutlineChecks {
         try ManuscriptChecks.expect(workspace.synopsis(for: .manuscript) == promise && workspace.synopsis(for: .chapter(chapter.id)) == "Plan changed here.", "Premise and chapter synopsis survive reopening")
         try workspace.saveSynopsis("", for: .manuscript, replacing: promise, project: initial.id)
         try ManuscriptChecks.expect(try disk.readOutline().notes[OutlineTarget.manuscript.key] == nil, "Removing the premise clears only that entry")
+
+        workspace.select(sheet.id)
+        var source = Source()
+        source.title = "Harbour notebook"
+        source.excerpt = "The gauge stood at the quay."
+        try workspace.keep(source, takeaway: "Introduce the gauge here.")
+        workspace.edit("A tide gauge " + source.marker)
+        let passage = NSRange(location: 2, length: 4)
+        let anchor = try ReadThroughChecks.require(PassageAnchor(sheetID: sheet.id, backingID: sheet.file,
+            text: workspace.text, range: passage), "Missing passage anchor")
+        let comment = try workspace.markPassage(anchor, comment: "Check the date.", chapter: chapter.title)
+        try workspace.moveSheet(sheet.id, from: chapter.id, to: second.id)
+        let moved = try disk.load().0
+        let opening = try ReadThroughChecks.require(moved.chapters.first(where: { $0.id == chapter.id })?.sheets.first, "Missing opening sheet")
+        try ManuscriptChecks.expect(opening.id != sheet.id && (try disk.readText(opening)).isEmpty, "Moving the last sheet leaves a writable chapter")
+        try ManuscriptChecks.expect(workspace.chapter?.id == second.id && workspace.chapter?.sheets.last == sheet, "The active sheet and its backing file move together")
+        try workspace.jumpToNote(comment)
+        try ManuscriptChecks.expect(workspace.selected == sheet.id && workspace.caret == passage && workspace.synopsis(for: .sheet(sheet.id)) == "Another Mac edited this.", "The comment and synopsis follow the moved prose")
+        workspace.revealSource(source.id)
+        try ManuscriptChecks.expect(workspace.highlightedSource == source.id && workspace.sources.first?.uses.map(\.chapter) == [chapter.id], "The citation opens and the takeaway stays in its original chapter")
+        let destinationDraft = try CompiledManuscript(book: moved, files: disk, chapterID: second.id)
+        let originDraft = try CompiledManuscript(book: moved, files: disk, chapterID: chapter.id)
+        try ManuscriptChecks.expect(destinationDraft.markdown.contains(source.title) && !originDraft.markdown.contains(source.title), "Only the destination chapter exports the moved citation")
     }
 }

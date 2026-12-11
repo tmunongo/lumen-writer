@@ -30,6 +30,23 @@ extension ProjectFiles {
 }
 
 extension Workspace {
+    func moveSheet(_ id: UUID, from origin: UUID, to destination: UUID) throws {
+        try changeBook { book, disk in
+            guard origin != destination,
+                  let from = book.chapters.firstIndex(where: { $0.id == origin }),
+                  let to = book.chapters.firstIndex(where: { $0.id == destination }),
+                  let index = book.chapters[from].sheets.firstIndex(where: { $0.id == id })
+            else { throw CheckInput("This sheet or chapter has moved. Reopen the outline to choose its destination.") }
+            let sheet = book.chapters[from].sheets.remove(at: index)
+            if book.chapters[from].sheets.isEmpty {
+                let opening = Sheet(title: "Opening", fileLabel: book.chapters[from].title)
+                try disk.write(Data(), to: disk.sheet(opening), replacing: nil)
+                book.chapters[from].sheets.append(opening)
+            }
+            book.chapters[to].sheets.append(sheet)
+        }
+    }
+
     func openOutline() {
         guard book != nil, let files, !reading, commentForm == nil, naming == nil else { return }
         attempt {

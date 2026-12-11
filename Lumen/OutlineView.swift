@@ -27,7 +27,7 @@ struct OutlineView: View {
                             if !collapsed.contains(chapter.id) {
                                 VStack(alignment: .leading, spacing: 14) {
                                     ForEach(Array(chapter.sheets.enumerated()), id: \.element.id) { position, sheet in
-                                        sheetRow(sheet, position: position, count: chapter.sheets.count)
+                                        sheetRow(sheet, position: position, chapter: chapter)
                                     }
                                 }
                                 .padding(.leading, 14)
@@ -74,7 +74,7 @@ struct OutlineView: View {
         .modifier(ManuscriptReorder(model: model, id: chapter.id))
     }
 
-    private func sheetRow(_ sheet: Sheet, position: Int, count: Int) -> some View {
+    private func sheetRow(_ sheet: Sheet, position: Int, chapter: Chapter) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "doc.text").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -82,7 +82,9 @@ struct OutlineView: View {
                     .buttonStyle(.plain).font(.body.weight(.medium)).help("Open sheet in draft")
                     .accessibilityIdentifier("outline-draft-" + sheet.id.uuidString)
                 Spacer()
-                actions(sheet.id, title: sheet.title, index: position, count: count) { model.openDraftFromOutline(sheet.id) }
+                actions(sheet.id, title: sheet.title, index: position, count: chapter.sheets.count, chapter: chapter.id) {
+                    model.openDraftFromOutline(sheet.id)
+                }
             }
             synopsis(.sheet(sheet.id), title: sheet.title).padding(.leading, 21)
         }
@@ -111,13 +113,22 @@ struct OutlineView: View {
         .accessibilityIdentifier("outline-edit-" + target.key)
     }
 
-    private func actions(_ id: UUID, title: String, index: Int, count: Int, open: @escaping () -> Void) -> some View {
+    private func actions(_ id: UUID, title: String, index: Int, count: Int, chapter: UUID? = nil, open: @escaping () -> Void) -> some View {
         Menu {
             Button("Open in Draft", action: open)
             Button("Rename…") { present(.rename(id), context: title, value: title) }
             Divider()
             Button("Move Up") { move(id, by: -1) }.disabled(index == 0)
             Button("Move Down") { move(id, by: 1) }.disabled(index + 1 == count)
+            if let chapter, let book = model.book, book.chapters.count > 1 {
+                Menu("Move to Chapter") {
+                    ForEach(book.chapters.filter { $0.id != chapter }) { destination in
+                        Button(destination.title) {
+                            model.attempt { try model.moveSheet(id, from: chapter, to: destination.id) }
+                        }
+                    }
+                }
+            }
         } label: { Image(systemName: "ellipsis.circle") }
         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Actions for " + title)
     }

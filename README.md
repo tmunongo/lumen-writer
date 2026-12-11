@@ -28,7 +28,7 @@ The script signs the app locally for use on this Mac. For development in Xcode, 
 
 Choose **Manuscript Outline** at the top of the sidebar, or press **⌥⌘O**. Add a premise for the book and a synopsis under any chapter or sheet. You can plan a chapter before writing its first line. Click **Add Chapter** to create one, or use **+** beside a chapter to add a sheet there.
 
-Drag chapters to reorder them, or drag sheets within their chapter. Each row’s **…** menu also offers **Rename**, **Move Up**, and **Move Down**. The new order carries through to the draft, read-through, and exports. Click a title to write there, or choose **Done** to return to your place.
+Drag chapters to reorder them, or drag sheets within their chapter. Each row’s **…** menu also offers **Rename**, **Move Up**, and **Move Down**. Choose **Move to Chapter** on a sheet to append it to another chapter with its synopsis, comments and citations. Takeaways stay with the chapter where you saved them. Moving the last sheet leaves a blank opening sheet for that chapter. The new order carries through to the draft, read-through, and exports. Click a title to write there, or choose **Done** to return to your place.
 
 ![A manuscript outline with its premise, chapters, sheets and synopses](docs/outline.png)
 
