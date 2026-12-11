@@ -33,6 +33,14 @@ enum NativeEditorChecks {
         spin(0.6)
         guard let editor = model.editor.view else { throw CheckFailure("SwiftUI did not mount the native editor") }
         try ManuscriptChecks.expect(editor.textLayoutManager != nil && editor.string == prose, "TextKit 2 editor mounts the saved sheet")
+        let formatMenu = NSHostingMenu(rootView: WritingFormatItems(model: model, requireEditorFocus: false))
+        formatMenu.update()
+        for (name, trait) in [("Bold", NSFontTraitMask.boldFontMask), ("Italic", .italicFontMask)] {
+            let title = try ReadThroughChecks.require(formatMenu.item(withTitle: name)?.attributedTitle, "Missing \(name) preview")
+            let font = title.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            try ManuscriptChecks.expect(font.map { NSFontManager.shared.traits(of: $0).contains(trait) } == true,
+                                        "The native Format menu renders \(name) in its own style")
+        }
         model.search = "foundations"
         model.runSearch()
         let deadline = Date().addingTimeInterval(4)
