@@ -311,6 +311,19 @@ enum NativeEditorChecks {
         try ManuscriptChecks.expect(window.attachedSheet != nil, "Script rehearsal opens in the writing window")
         if let rehearsal = window.attachedSheet { try capture(rehearsal, name: "rehearsal-goal") }
         model.reading = false; spin(0.35)
+        let visibleWindows = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+        let projectCount = NSPoint(x: 51, y: window.contentView!.bounds.height - 67)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let click = try ReadThroughChecks.require(NSEvent.mouseEvent(with: type, location: projectCount,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Cannot click the project goal")
+            window.sendEvent(click)
+        }
+        spin(0.4)
+        let popover = NSApp.windows.first { $0.isVisible && !visibleWindows.contains(ObjectIdentifier($0)) }
+        let targetField = popover?.firstResponder as? NSTextView
+        try ManuscriptChecks.expect(targetField?.string == "0:30", "First opening the saved goal restores its duration and selected measure")
+        if let popover { try sendKey("\u{1b}", code: 53, to: popover) }
     }
 
     @MainActor private static func sendKey(_ characters: String, code: UInt16, to window: NSWindow) throws {

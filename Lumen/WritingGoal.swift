@@ -100,12 +100,16 @@ extension Workspace {
 }
 
 struct WritingGoalButton: View {
+    private struct GoalEditor: Identifiable {
+        let id = UUID()
+        let original: WritingGoal?
+    }
+
     @ObservedObject var model: Workspace
     let book: Manuscript
     var sheet: Sheet? = nil
     @Environment(\.colorScheme) private var appearance
-    @State private var editing = false
-    @State private var original: WritingGoal?
+    @State private var editor: GoalEditor?
 
     private var goal: WritingGoal? {
         if let sheet { return sheet.writingGoal }
@@ -126,8 +130,7 @@ struct WritingGoalButton: View {
         let status = count.flatMap { goal?.status(at: $0) }
         let description = [progress, status?.label, goal?.daysLeft(on: .now).map(Self.countdown)].compactMap { $0 }.joined(separator: ", ")
         Button {
-            original = goal
-            editing = true
+            editor = GoalEditor(original: goal)
         } label: {
             if sheet != nil {
                 HStack(spacing: 6) {
@@ -171,10 +174,10 @@ struct WritingGoalButton: View {
         .accessibilityLabel("\(goal == nil ? "Set" : "Edit") \(scope.lowercased()) goal")
         .accessibilityValue(count == nil ? "Count unavailable" : description)
         .help(goal == nil ? "Set a \(scope.lowercased()) goal" : description + ". Click to edit.")
-        .popover(isPresented: $editing, arrowEdge: sheet == nil ? .trailing : .top) {
-            WritingGoalForm(scope: scope, kind: model.kind, original: original) { updated in
-                try model.setWritingGoal(updated, replacing: original, project: book.id, sheet: sheet?.id)
-                editing = false
+        .popover(item: $editor, arrowEdge: sheet == nil ? .trailing : .top) { editing in
+            WritingGoalForm(scope: scope, kind: model.kind, original: editing.original) { updated in
+                try model.setWritingGoal(updated, replacing: editing.original, project: book.id, sheet: sheet?.id)
+                editor = nil
             }
         }
     }
