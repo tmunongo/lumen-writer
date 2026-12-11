@@ -3,6 +3,7 @@ import Foundation
 struct Sheet: Codable, Identifiable, Hashable {
     var id = UUID()
     var icon: LibraryIcon?
+    var writingGoal: WritingGoal?
     var title: String
     var file = UUID()
     var fileLabel: String?

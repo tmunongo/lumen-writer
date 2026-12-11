@@ -60,9 +60,26 @@ enum ManuscriptChecks {
         try model.setIcon(nil, replacing: imageIcon, project: project.id, sheet: sheetID)
         try expect(try disk.load().0.chapters[0].sheets[0].icon == nil, "A sheet can return to its default icon")
         try expect(project.writingGoal == nil, "A project without a saved goal opens normally")
-        let goal = WritingGoal(words: 60_000, deadline: DateComponents(year: 2027, month: 3, day: 15))
+        let goal = WritingGoal(amount: 60_000, deadline: DateComponents(year: 2027, month: 3, day: 15))
         try model.setWritingGoal(goal, replacing: nil, project: project.id)
         try expect(try disk.load().0.writingGoal == goal, "Word target and calendar deadline persist together")
+        let legacyGoal = try JSONDecoder().decode(WritingGoal.self, from: Data(#"{"words":900}"#.utf8))
+        try expect(legacyGoal == WritingGoal(amount: 900), "Existing word goals keep their original unit")
+        let characters = WritingGoal(amount: 20, unit: .characters)
+        try model.setWritingGoal(characters, replacing: nil, project: project.id, sheet: sheetID)
+        let withSheetGoal = try disk.load().0
+        try expect(withSheetGoal.chapters[0].sheets[0].writingGoal == characters && withSheetGoal.writingGoal == goal, "A sheet character goal reopens independently of its project word goal")
+        for target in [characters, WritingGoal(amount: 20)] {
+            try expect([19, 20, 21, 20, 19].map(target.status) == [.below, .met, .over, .met, .below], "The tracker distinguishes the exact target in both directions")
+        }
+        let counts = SheetCounts("# **e\u{301}** 👨‍👩‍👧‍👦\nA" + Source().marker(number: 1))
+        try expect(counts.characters == 5, "Character goals include spaces and line breaks and exclude formatting and citation IDs")
+        do {
+            try model.setWritingGoal(nil, replacing: nil, project: project.id, sheet: sheetID)
+            throw CheckFailure("A stale sheet editor removed a newer goal")
+        } catch is CheckInput { }
+        try model.setWritingGoal(nil, replacing: characters, project: project.id, sheet: sheetID)
+        try expect(try disk.load().0.chapters[0].sheets[0].writingGoal == nil, "Removing a sheet goal restores its count")
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
         for (day, expected) in [(13, 2), (15, 0), (16, -1)] {
@@ -74,7 +91,7 @@ enum ManuscriptChecks {
         for invalid in ["0", "-5", "2.5", "20,00", "two", "9999999999999999999999"] {
             try expect(WritingGoal.target(from: invalid, locale: english) == nil, "Invalid targets cannot be saved")
         }
-        let undated = WritingGoal(words: 800, deadline: nil)
+        let undated = WritingGoal(amount: 800, deadline: nil)
         try model.setWritingGoal(undated, replacing: goal, project: project.id)
         do {
             try model.setWritingGoal(nil, replacing: goal, project: project.id)

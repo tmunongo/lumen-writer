@@ -19,7 +19,9 @@ Click the icon beside the project title, or right-click a sheet and choose **Cho
 
 ## Track a writing goal
 
-The count under the project title includes all its drafts. Click **Set a goal** to enter a word target and an optional deadline. The ring fills as you write and shows a checkmark when you reach the target. Click it to edit or remove the goal.
+The count under the project title includes all its drafts. Click **Set a goal** to enter a project word target and an optional deadline.
+
+Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Choose **Words** or **Characters** and enter a target. Character goals include spaces and line breaks. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
 
 ## Draft a blog post
 

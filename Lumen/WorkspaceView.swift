@@ -222,10 +222,9 @@ struct WorkspaceView: View {
                     HStack {
                         Text(model.dirty ? "Saving…" : model.cloudStatus)
                         Spacer()
-                        HStack(spacing: 4) {
-                            Text("This \(model.kind.partLabel.lowercased()) ·")
-                            countLabel(model.editable ? model.wordCount : nil)
-                        }.accessibilityElement(children: .combine)
+                        if let book = model.book {
+                            WritingGoalButton(model: model, book: book, sheet: sheet).id(sheet.id)
+                        }
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
                 }
             }
@@ -302,10 +301,6 @@ struct WorkspaceView: View {
         }
     }
 
-    private func countLabel(_ count: Int?) -> Text {
-        guard let count else { return Text("— words") }
-        return count == 1 ? Text("1 word") : Text("\(count.formatted()) words")
-    }
 }
 
 private struct SidebarRow: View {
