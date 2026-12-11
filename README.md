@@ -15,6 +15,8 @@ open build/Lumen.app
 
 The script signs the app locally for use on this Mac. For development in Xcode, open `Lumen.xcodeproj`, choose the Lumen scheme and run it.
 
+Click the icon beside the project title, or right-click a sheet and choose **Choose Icon**. Pick a symbol or import your own image. Lumen keeps a small copy in the project. **Use Default Icon** restores the original appearance.
+
 ## Track a writing goal
 
 The count under the project title includes all its drafts. Click **Set a goal** to enter a word target and an optional deadline. The ring fills as you write and shows a checkmark when you reach the target. Click it to edit or remove the goal.

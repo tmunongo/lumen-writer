@@ -2,6 +2,7 @@ import Foundation
 
 struct Sheet: Codable, Identifiable, Hashable {
     var id = UUID()
+    var icon: LibraryIcon?
     var title: String
     var file = UUID()
     var fileLabel: String?
@@ -36,12 +37,23 @@ struct Chapter: Codable, Identifiable, Hashable {
 struct Manuscript: Codable, Equatable {
     var version = 1
     var id = UUID()
+    var icon: LibraryIcon?
     var writingGoal: WritingGoal?
     var title: String
     var chapters: [Chapter]
     var sources: [Source]?
     var projectKind: ProjectKind?
     var kind: ProjectKind { projectKind ?? .book }
+
+    mutating func updateSheet(_ id: UUID, _ change: (inout Sheet) throws -> Void) throws {
+        for chapter in chapters.indices {
+            if let index = chapters[chapter].sheets.firstIndex(where: { $0.id == id }) {
+                try change(&chapters[chapter].sheets[index])
+                return
+            }
+        }
+        throw CheckInput("This sheet is no longer in the project.")
+    }
 }
 
 enum ManuscriptError: LocalizedError {

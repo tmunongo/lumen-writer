@@ -235,9 +235,17 @@ struct WorkspaceView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(model.book?.title ?? "")
-                    .font(.title3.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
                 if let book = model.book {
+                    HStack(spacing: 7) {
+                        Menu {
+                            IconChoices(model: model, project: book.id, sheet: nil, original: book.icon)
+                        } label: {
+                            LibraryIconView(icon: book.icon, fallback: "folder", size: 20).equatable()
+                        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel("Choose project icon").help("Choose project icon")
+                        Text(book.title)
+                            .font(.title3.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
+                    }
                     WritingGoalButton(model: model, book: book).id(book.id)
                 }
             }
@@ -257,16 +265,17 @@ struct WorkspaceView: View {
                 if model.search.isEmpty {
                     ForEach(model.book?.chapters ?? []) { chapter in
                         if model.kind == .book {
-                            SidebarRow(title: chapter.title, isChapter: true, active: model.chapter?.id == chapter.id && chapter.sheets.count == 1) {
+                            let soleSheet = chapter.sheets.count == 1 ? chapter.sheets.first : nil
+                            SidebarRow(title: chapter.title, sheet: soleSheet, isChapter: true, active: model.chapter?.id == chapter.id && soleSheet != nil) {
                                 model.select(chapter.sheets[0].id)
                             }
-                            .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, naming: $model.naming))
+                            .modifier(RowActions(model: model, id: chapter.id, title: chapter.title, sheet: soleSheet, naming: $model.naming))
                         }
                         if model.kind != .book || chapter.sheets.count > 1 {
                             ForEach(chapter.sheets) { item in
-                                SidebarRow(title: item.title.isEmpty ? "Draft" : item.title, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
+                                SidebarRow(title: item.title.isEmpty ? "Draft" : item.title, sheet: item, isChapter: false, active: item.id == model.selected) { model.select(item.id) }
                                 .padding(.leading, model.kind == .book ? 12 : 0)
-                                .modifier(RowActions(model: model, id: item.id, title: item.title, naming: $model.naming))
+                                .modifier(RowActions(model: model, id: item.id, title: item.title, sheet: item, naming: $model.naming))
                             }
                         }
                     }
@@ -302,6 +311,7 @@ struct WorkspaceView: View {
 private struct SidebarRow: View {
     @Environment(\.colorScheme) private var appearance
     let title: String
+    let sheet: Sheet?
     let isChapter: Bool
     let active: Bool
     let perform: () -> Void
@@ -310,7 +320,7 @@ private struct SidebarRow: View {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: isChapter ? "book.closed" : "doc.text")
+                LibraryIconView(icon: sheet?.icon, fallback: isChapter ? "book.closed" : "doc.text").equatable()
                     .foregroundStyle(active ? (appearance == .dark ? Color.white : Color.black) : Color.secondary)
             }
                 .fontWeight(isChapter ? .medium : .regular)
@@ -339,11 +349,15 @@ private struct RowActions: ViewModifier {
     let model: Workspace
     let id: UUID
     let title: String
+    let sheet: Sheet?
     @Binding var naming: Naming?
     func body(content: Content) -> some View {
         content.modifier(ManuscriptReorder(model: model, id: id))
             .contextMenu {
                 Button("Rename…") { naming = .rename(id, title) }
+                if let sheet, let project = model.book?.id {
+                    Menu("Choose Icon") { IconChoices(model: model, project: project, sheet: sheet, original: sheet.icon) }
+                }
                 Button("Move Up") { model.attempt { try model.reorder(id, by: -1) } }
                 Button("Move Down") { model.attempt { try model.reorder(id, by: 1) } }
             }

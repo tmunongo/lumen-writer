@@ -77,7 +77,7 @@ struct OutlineView: View {
     private func sheetRow(_ sheet: Sheet, position: Int, chapter: Chapter) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "doc.text").foregroundStyle(.secondary).accessibilityHidden(true)
+                LibraryIconView(icon: sheet.icon, fallback: "doc.text").equatable().foregroundStyle(.secondary)
                 Button(sheet.title) { model.openDraftFromOutline(sheet.id) }
                     .buttonStyle(.plain).font(.body.weight(.medium)).help("Open sheet in draft")
                     .accessibilityIdentifier("outline-draft-" + sheet.id.uuidString)

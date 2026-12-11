@@ -45,6 +45,20 @@ enum ManuscriptChecks {
         try model.openProject(root, create: true, recordRecent: false)
         let disk = ProjectFiles(root: root)
         let project = try disk.load().0
+        let sheetID = project.chapters[0].sheets[0].id
+        let imageURL = root.appending(path: "Icon.png")
+        let pixel = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96,
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        try pixel.representation(using: .png, properties: [:])!.write(to: imageURL)
+        let imageIcon = try LibraryIcon.importing(imageURL)
+        try model.setIcon(.symbol("leaf"), replacing: nil, project: project.id, sheet: nil)
+        try model.setIcon(imageIcon, replacing: nil, project: project.id, sheet: sheetID)
+        try FileManager.default.removeItem(at: imageURL)
+        let decorated = try disk.load().0
+        try expect(decorated.icon == .symbol("leaf") && decorated.chapters[0].sheets[0].icon == imageIcon, "Project and sheet icons persist independently of the imported image")
+        try model.setIcon(nil, replacing: imageIcon, project: project.id, sheet: sheetID)
+        try expect(try disk.load().0.chapters[0].sheets[0].icon == nil, "A sheet can return to its default icon")
         try expect(project.writingGoal == nil, "A project without a saved goal opens normally")
         let goal = WritingGoal(words: 60_000, deadline: DateComponents(year: 2027, month: 3, day: 15))
         try model.setWritingGoal(goal, replacing: nil, project: project.id)
