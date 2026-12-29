@@ -8,7 +8,11 @@ The first decision is whether GPUI can deliver Lumen's writing experience. The f
 
 On `rewrite/rust-gpui`, use Rustup and the [GPUI platform prerequisites](https://gpui.rs/docs/installation/). The checkout selects Rust 1.101.0. If macOS is using the standalone command line tools, run `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in the current terminal to use Xcode for this build. GPUI Kit enables runtime shader compilation.
 
-Run these from the repository root, one at a time.
+Run `just` in the repository root to list recipes. Use `just dev`, `just dev fixtures/Book` or `just dev --long` to launch. `just check` runs formatting, Clippy, the build, workspace tests and the fixture diff. `just render` captures desktop views and `just test-pdf` exercises the browser-backed printing path.
+
+Both Rust crates inherit the root workspace version. Use `just version` to inspect it, `just bump patch`, `just bump minor` or `just bump major` for the next numeric version, and `just set-version 1.0.0-rc.1` for an exact SemVer. Version recipes require Python 3, update Cargo.toml and Cargo.lock offline, and leave the Swift app and Git tags alone. A numeric bump clears prerelease and build suffixes.
+
+The equivalent Cargo launch commands follow.
 
 | Command | What to try |
 | --- | --- |
