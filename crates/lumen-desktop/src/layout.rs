@@ -411,7 +411,12 @@ impl Editor {
     }
 
     fn paper(&self, cx: &App) -> Div {
-        div().flex_1().min_w_0().bg(cx.theme().background).when(
+        let background = if self.wizard.is_none() && cx.theme().is_dark() {
+            rgb(0x25272a).into()
+        } else {
+            cx.theme().background
+        };
+        div().flex_1().min_w_0().bg(background).when(
             self.wizard.is_some() || (self.project.is_some() && !self.focus),
             |v| v.rounded_tl(px(16.)),
         )
@@ -684,7 +689,7 @@ impl Editor {
             })
     }
 
-    fn foreground(&self, cx: &mut Context<Self>) -> Div {
+    fn foreground(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let view = div()
             .occlude()
             .size_full()
@@ -696,6 +701,8 @@ impl Editor {
         if let Some(form) = &self.wizard {
             return view.child(self.wizard_view(form, cx));
         }
+        let research = self.research && !self.focus;
+        let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.project.as_ref().is_some_and(|p| !p.writable());
         let field = Textarea::new(&self.field)
             .appearance(false)
@@ -773,6 +780,19 @@ impl Editor {
                         "Show Markdown"
                     })
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_markup(w, cx))),
+            )
+            .when(
+                self.project.as_ref().is_some_and(|p| p.kind == Kind::Book),
+                |bar| {
+                    bar.child(
+                        Button::new("research")
+                            .small()
+                            .ghost()
+                            .selected(research)
+                            .label("Research")
+                            .on_click(cx.listener(|this, _, w, cx| this.toggle_research(w, cx))),
+                    )
+                },
             )
             .child(
                 Button::new("focus")
@@ -863,18 +883,21 @@ impl Editor {
                 .flex()
                 .flex_1()
                 .min_h_0()
-                .when(!self.focus, |v| {
+                .when(!self.focus && !compact, |v| {
                     v.when_some(self.project.as_ref(), |v, p| {
                         v.child(self.project_rail(p, cx))
                     })
                 })
-                .child(paper),
+                .child(paper)
+                .when_some(self.project.as_ref().filter(|_| research), |v, p| {
+                    v.child(self.research_panel(p, cx))
+                }),
         )
     }
 }
 
 impl Render for Editor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // One material spans the title bar and sidebar. The GPUI foreground owns all input.
         div()
             .relative()
@@ -883,6 +906,6 @@ impl Render for Editor {
             .when_some(self.material.clone(), |v, material| {
                 v.child(div().absolute().inset_0().child(material))
             })
-            .child(self.foreground(cx))
+            .child(self.foreground(window, cx))
     }
 }

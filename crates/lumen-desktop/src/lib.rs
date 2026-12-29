@@ -1,10 +1,11 @@
 extern crate gpui_kit as gpui;
 
 mod layout;
+mod research;
 mod workspace;
 use gpui::{
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         input::{
             InlineToken, InputContent, InputEvent, InputState, TextDecoration, Textarea,
@@ -19,6 +20,8 @@ use lumen_core::{
     prose::{Style, spans},
 };
 
+const RESEARCH_BREAKPOINT: f32 = 1050.;
+
 pub const SAMPLE: &str = include_str!(
     "../../../fixtures/Book/Sheets/Chapter One - ACE146D3-C400-4825-A45B-E1AF20F473FA.md"
 );
@@ -31,6 +34,7 @@ pub struct Editor {
     field: Entity<TextareaState>,
     markup: bool,
     focus: bool,
+    research: bool,
     words: usize,
     wizard: Option<workspace::Wizard>,
     draft_scroll: ScrollHandle,
@@ -79,6 +83,11 @@ impl Editor {
         .detach();
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search project"));
         cx.subscribe_in(&query, window, |this, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::Focus | InputEvent::Change)
+                && w.viewport_size().width < px(RESEARCH_BREAKPOINT)
+            {
+                this.research = false;
+            }
             if matches!(event, InputEvent::PressEnter { .. })
                 && let Some(index) = this.results(cx).first()
             {
@@ -88,7 +97,10 @@ impl Editor {
         })
         .detach();
         let handle = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
+        window.on_window_should_close(cx, move |w, cx| {
+            if w.has_active_dialog(cx) {
+                return false;
+            }
             handle.update(cx, |this, cx| this.flush(cx)).unwrap_or(true)
         });
         cx.observe_window_activation(window, |this, w, cx| {
@@ -120,6 +132,7 @@ impl Editor {
             field,
             markup: false,
             focus: false,
+            research: false,
             words: 0,
         };
         view.refresh(cx);

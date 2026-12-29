@@ -422,3 +422,65 @@ fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
     assert_eq!(reopened.drafts[1].text, "Sun up");
     assert_eq!(reopened.goal.words(), Some(5));
 }
+
+#[gpui_kit::test]
+fn chapter_research_saves_privately_and_cites_at_caret(cx: &mut TestAppContext) {
+    use gpui::component::WindowExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let book =
+        Project::create(tmp.path(), "Tide", super::Kind::Book, "First\nSecond", None).unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("At sea", cx);
+        w.click("research", cx);
+        w.click("edit-note", cx);
+        w.render_frame(cx);
+        assert!(w.has_active_dialog(cx));
+        w.input("Private reminder", cx);
+        w.click("save-research", cx);
+        assert!(!w.has_active_dialog(cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let book = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(book.notes[&book.drafts[0].chapter_id], "Private reminder");
+    assert_eq!(book.drafts[0].text, "At sea");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("add-source", cx);
+        w.render_frame(cx);
+        w.click("save-research", cx);
+        assert!(w.has_active_dialog(cx));
+        w.click("source-title", cx);
+        w.input("Atlas", cx);
+        w.click("source-url", cx);
+        w.press("tab", cx);
+        w.input("An excerpt", cx);
+        w.click("save-research", cx);
+        assert!(!w.has_active_dialog(cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("cite", 0usize), cx);
+        w.click("next", cx);
+        assert_eq!(view.read(cx).current, 1);
+        w.click(("reuse", 0usize), cx);
+        w.render_frame(cx);
+        w.input("Local takeaway", cx);
+        w.click("save-research", cx);
+    })
+    .unwrap();
+    let book = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(
+        book.drafts[0].text,
+        format!("At sea{}", book.source_marker(0).unwrap())
+    );
+    assert!(book.drafts[1].text.is_empty());
+    assert_eq!(
+        book.sources[0].takeaway(book.drafts[1].chapter_id),
+        Some("Local takeaway")
+    );
+}

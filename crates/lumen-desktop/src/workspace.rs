@@ -218,6 +218,7 @@ impl Editor {
                 }
                 self.comments = std::mem::take(&mut project.comments);
                 self.project = Some(project);
+                self.research = false;
                 self.draft_scroll = ScrollHandle::new();
                 self.wizard = None;
                 self.markup = false;
@@ -395,6 +396,16 @@ impl Editor {
             (false, "escape") if self.sidebar_form.is_some() => self.finish_form(false, w, cx),
             (_, "enter") if editing_form => self.finish_form(true, w, cx),
             _ if editing_form => return,
+            (_, "r")
+                if key.modifiers.alt
+                    && key.modifiers.secondary(cx)
+                    && self.project.as_ref().is_some_and(|p| p.kind == Kind::Book) =>
+            {
+                self.toggle_research(w, cx)
+            }
+            (false, "escape") if self.research && !self.focus && !searching => {
+                self.toggle_research(w, cx)
+            }
             (true, "p") if self.project.is_some() => {
                 self.focus = false;
                 cx.notify();

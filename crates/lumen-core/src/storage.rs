@@ -7,6 +7,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
+pub(crate) mod research;
 
 const MARKER: &str = ".lumen-desktop";
 
@@ -26,8 +27,8 @@ pub(super) fn is_desktop_project(root: &Path, project: Uuid) -> bool {
         && read(&marker).is_ok_and(|s| s == project.to_string())
 }
 
-fn chapter(title: &str, sheet: Uuid, file: Uuid) -> Value {
-    json!({"id":id(),"title":title,"sheets":[{
+fn chapter(title: &str, chapter_id: Uuid, sheet: Uuid, file: Uuid) -> Value {
+    json!({"id":chapter_id.to_string().to_uppercase(),"title":title,"sheets":[{
         "title":"Opening","id":sheet.to_string().to_uppercase(),"file":file.to_string().to_uppercase()
     }]})
 }
@@ -125,7 +126,7 @@ impl Project {
             let name = file.to_string().to_uppercase();
             create_file(&folder.join(format!("{name}.md")), b"")?;
             if kind == Kind::Book {
-                chapters.push(chapter(title, Uuid::new_v4(), file));
+                chapters.push(chapter(title, Uuid::new_v4(), Uuid::new_v4(), file));
             } else {
                 sheets.push(json!({"title":title,"id":id(),"file":name}));
             }
@@ -205,12 +206,14 @@ impl Project {
         }
         let sheet = Uuid::new_v4();
         let file = Uuid::new_v4();
-        chapters.push(chapter(title, sheet, file));
+        let chapter_id = Uuid::new_v4();
+        chapters.push(chapter(title, chapter_id, sheet, file));
         // Publish the sheet first so a crash can only leave an unreferenced empty file.
         let path = folder.join(format!("{}.md", file.to_string().to_uppercase()));
         create_file(&path, b"")?;
         replace_manifest(&self.root, &original, &book)?;
         self.drafts.push(super::Draft {
+            chapter_id,
             id: sheet,
             file,
             chapter: title.into(),

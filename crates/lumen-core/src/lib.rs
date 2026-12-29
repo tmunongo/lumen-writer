@@ -1,5 +1,6 @@
 pub mod prose;
 mod storage;
+pub use storage::research::{Source, SourceDetails};
 
 use serde::Deserialize;
 use std::{
@@ -21,6 +22,7 @@ pub enum Kind {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
+    sources: Option<Vec<Source>>,
     version: u32,
     id: Uuid,
     project_kind: Option<Kind>,
@@ -102,6 +104,7 @@ impl Goal {
 }
 
 pub struct Draft {
+    pub chapter_id: Uuid,
     pub goal: Goal,
     pub words: usize,
     pub id: Uuid,
@@ -114,6 +117,7 @@ pub struct Draft {
 }
 
 pub struct Project {
+    pub sources: Vec<Source>,
     pub goal: Goal,
     root: std::path::PathBuf,
     writable: bool,
@@ -215,6 +219,7 @@ impl Project {
                 }
                 let text = read(&path)?;
                 drafts.push(Draft {
+                    chapter_id: chapter.id,
                     goal: item.writing_goal,
                     words: text.split_whitespace().count(),
                     id: item.id,
@@ -230,7 +235,13 @@ impl Project {
         let outline = optional(&root.join("Outline.json"))?;
         let comments = optional(&root.join("Revision Notes.json"))?;
         let writable = storage::is_desktop_project(&root, manifest.id);
+        let sources = manifest.sources.unwrap_or_default();
+        let mut source_ids = HashSet::new();
+        if sources.iter().any(|s| !source_ids.insert(s.id)) {
+            return Err(invalid("Duplicate source ID"));
+        }
         Ok(Self {
+            sources,
             root,
             writable,
             id: manifest.id,

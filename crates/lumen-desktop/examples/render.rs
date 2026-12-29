@@ -61,7 +61,24 @@ fn main() {
                             Some(1200),
                         )
                         .unwrap();
-                        book.save_draft(0, SAMPLE).unwrap();
+                        let sample = lumen_core::Project::open(
+                            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Book"),
+                        )
+                        .unwrap();
+                        book.save_note(0, &sample.notes[&sample.drafts[0].chapter_id])
+                            .unwrap();
+                        book.keep_source(
+                            0,
+                            None,
+                            sample.sources[0].details.clone(),
+                            "Compare the two observations.",
+                        )
+                        .unwrap();
+                        let text = SAMPLE.replace(
+                            &sample.source_marker(0).unwrap(),
+                            &book.source_marker(0).unwrap(),
+                        );
+                        book.save_draft(0, &text).unwrap();
                         book.set_word_goal(Some(0), Some(180)).unwrap();
                         cx.new(|cx| Editor::new(Some(book), "", window, cx))
                     } else if name == "workspace" {
@@ -100,6 +117,39 @@ fn main() {
             assert_ne!(paper, surface);
             assert_eq!(paper[3], 255);
             frame.save(path.join(format!("{name}.png"))).unwrap();
+            if matches!(name, "writing" | "chapter") {
+                cx.update_window(handle, |_, w, cx| {
+                    if name == "chapter" {
+                        w.click("cancel-chapter", cx);
+                    }
+                    w.click("research", cx);
+                    w.render_frame(cx);
+                })
+                .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join(format!("research-{name}.png")))
+                    .unwrap();
+                if name == "chapter" {
+                    cx.update_window(handle, |_, w, cx| {
+                        cx.set_reduce_motion(true);
+                        w.click(("edit-source", 0usize), cx);
+                        w.render_frame(cx);
+                    })
+                    .unwrap();
+                    cx.advance_clock(std::time::Duration::from_millis(400));
+                    cx.run_until_parked();
+                    cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                        .unwrap();
+                    cx.capture_screenshot(handle)
+                        .unwrap()
+                        .save(path.join("source-form.png"))
+                        .unwrap();
+                    continue;
+                }
+                cx.update_window(handle, |_, w, cx| w.click("close-research", cx))
+                    .unwrap();
+            }
             if name == "writing" {
                 let row = cx
                     .update_window(handle, |_, w, cx| {
@@ -116,10 +166,11 @@ fn main() {
                 });
                 cx.update_window(handle, |_, w, cx| w.render_frame(cx))
                     .unwrap();
-                cx.capture_screenshot(handle)
-                    .unwrap()
-                    .save(path.join("dark.png"))
-                    .unwrap();
+                let dark = cx.capture_screenshot(handle).unwrap();
+                let paper = dark.get_pixel(dark.width() - 20, dark.height() / 2);
+                assert_eq!(paper[3], 255);
+                assert!((32..=48).contains(&paper[0]));
+                dark.save(path.join("dark.png")).unwrap();
             }
         }
     }
