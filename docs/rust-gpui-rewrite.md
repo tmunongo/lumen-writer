@@ -4,6 +4,27 @@
 
 The first decision is whether GPUI can deliver Lumen's writing experience. The first usable release is a local blog editor. A post exercises the whole path from outline to publication in one chapter. It lets us test the shared editor, storage and export design before taking on book research, pagination or video assets.
 
+## Try the prototype
+
+On `rewrite/rust-gpui`, use Rustup and the [GPUI platform prerequisites](https://gpui.rs/docs/installation/). The checkout selects Rust 1.101.0. If macOS is using the standalone command line tools, run `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in the current terminal to use Xcode for this build. GPUI Kit enables runtime shader compilation.
+
+Run these from the repository root, one at a time.
+
+| Command | What to try |
+| --- | --- |
+| `cargo run --locked -p lumen-desktop` | Edit the practice chapter. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. |
+| `cargo run --locked -p lumen-desktop -- --long` | Type near the end of the 25,000-word practice draft, scroll and try a long paste. |
+| `cargo run --locked -p lumen-desktop -- fixtures/Book` | Browse the Swift book using Previous and Next. Substitute `fixtures/Post` or `fixtures/Script` to try the other project kinds. |
+
+**Practice drafts live in memory and are discarded on exit.** Passing a folder opens a read-only snapshot of its sheets. The prototype checks for referenced images and reads the notes, outline and comments. It does not display a research or shot inspector. Comment marks currently require an exact, unique match of the quotation and its context. Formatting commands operate on a selection within a single paragraph.
+
+### Checks before the next stage
+
+- `./scripts/check` on macOS reopens the Swift samples and compares exports with [the reference files](../fixtures/) before the existing checks. Keep the samples unchanged. Private book notes, takeaways, comments and unpublished blog prompts must stay out of public copy. Only the shooting copy includes images and cues.
+- `cargo test --workspace --locked` exercises Rust project loading, blog Markdown output, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
+- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` renders the practice chapter using Metal on macOS or WGPU on Linux. Check `prose.png` and `markdown.png`. This requires a compatible GPU.
+- [Desktop CI](../.github/workflows/desktop.yml) builds and tests the Rust workspace on macOS, Windows and Linux. Record the actual results and the hands-on Stage 1 trials before deciding to proceed. Keep the Mac replacement decision separate from the editor decision.
+
 ## Stage 0 · Capture what works today
 
 - Run [`./scripts/check`](../scripts/check) on a Mac. Record existing failures and the 25,000-word insertion timing. Record a short writing session with the same text, font size and window width for comparison. Separate automated results from the [outstanding hands-on checks](../README.md#verification).

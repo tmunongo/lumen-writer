@@ -1,0 +1,311 @@
+pub mod prose;
+
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::Path,
+};
+use uuid::Uuid;
+
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Book,
+    BlogPost,
+    YoutubeScript,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    version: u32,
+    id: Uuid,
+    project_kind: Option<Kind>,
+    title: String,
+    chapters: Vec<Chapter>,
+}
+
+#[derive(Deserialize)]
+struct Chapter {
+    id: Uuid,
+    title: String,
+    sheets: Vec<Sheet>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sheet {
+    id: Uuid,
+    title: String,
+    file: Uuid,
+    publish_heading: Option<bool>,
+    shot_notes: Option<String>,
+    visuals: Option<Vec<Visual>>,
+}
+
+#[derive(Deserialize)]
+struct Visual {
+    id: Uuid,
+    format: String,
+}
+
+#[derive(Deserialize)]
+pub struct Comment {
+    pub comment: String,
+    pub anchor: Anchor,
+}
+
+#[derive(Deserialize)]
+pub struct Anchor {
+    #[serde(rename = "sheetID")]
+    pub sheet_id: Uuid,
+    pub before: String,
+    pub quote: String,
+    pub after: String,
+}
+
+impl Anchor {
+    // shortcut: exact context only, add moved-passage matching before enabling comment editing.
+    pub fn locate(&self, text: &str) -> Option<std::ops::Range<usize>> {
+        if self.quote.is_empty() {
+            return None;
+        }
+        let context = format!("{}{}{}", self.before, self.quote, self.after);
+        let offset = text.find(&context)?;
+        if text.rfind(&context) != Some(offset) {
+            return None;
+        }
+        let start = offset + self.before.len();
+        Some(start..start + self.quote.len())
+    }
+}
+
+pub struct Draft {
+    pub id: Uuid,
+    pub file: Uuid,
+    pub chapter: String,
+    pub title: String,
+    pub text: String,
+    pub shot_notes: Option<String>,
+    pub publish_heading: bool,
+}
+
+pub struct Project {
+    pub id: Uuid,
+    pub title: String,
+    pub kind: Kind,
+    pub drafts: Vec<Draft>,
+    pub comments: Vec<Comment>,
+    pub outline: HashMap<String, String>,
+    pub notes: HashMap<Uuid, String>,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+fn read(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+}
+
+fn optional(path: &Path) -> io::Result<Option<String>> {
+    match read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+fn json<T: serde::de::DeserializeOwned>(text: &str, name: &str) -> io::Result<T> {
+    serde_json::from_str(text).map_err(|e| invalid(format!("{name}: {e}")))
+}
+
+impl Project {
+    pub fn open(root: &Path) -> io::Result<Self> {
+        let manifest: Manifest = json(&read(&root.join("Manuscript.json"))?, "Manuscript.json")?;
+        let kind = manifest.project_kind.unwrap_or_default();
+        let valid = match kind {
+            Kind::Book => manifest.version == 1 && !manifest.chapters.is_empty(),
+            _ => manifest.version == 2 && manifest.chapters.len() == 1,
+        };
+        if !valid {
+            return Err(invalid("Unsupported project version or chapter structure"));
+        }
+
+        // UUID suffixes also work with legacy filenames and decomposed Unicode on macOS.
+        let mut files = HashMap::new();
+        for entry in fs::read_dir(root.join("Sheets"))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".md")) else {
+                continue;
+            };
+            let Ok(id) = Uuid::parse_str(stem.rsplit(" - ").next().unwrap()) else {
+                continue;
+            };
+            if !entry.file_type()?.is_file() || files.insert(id, entry.path()).is_some() {
+                return Err(invalid(format!("Invalid or duplicate sheet file {id}")));
+            }
+        }
+
+        let mut chapters = HashSet::new();
+        let mut ids = HashSet::new();
+        let mut drafts = Vec::new();
+        let mut notes = HashMap::new();
+        for chapter in manifest.chapters {
+            if !chapters.insert(chapter.id) || chapter.sheets.is_empty() {
+                return Err(invalid(format!(
+                    "Duplicate or empty chapter {}",
+                    chapter.title
+                )));
+            }
+            let note = format!("Notes/{}.md", chapter.id.to_string().to_uppercase());
+            if let Some(value) = optional(&root.join(note))? {
+                notes.insert(chapter.id, value);
+            }
+            for item in chapter.sheets {
+                if !ids.insert(item.id) {
+                    return Err(invalid(format!("Duplicate sheet ID {}", item.id)));
+                }
+                let path = files.remove(&item.file).ok_or_else(|| {
+                    invalid(format!(
+                        "Missing or reused sheet file for {} ({})",
+                        item.title, item.file
+                    ))
+                })?;
+                for visual in item.visuals.unwrap_or_default() {
+                    if !matches!(visual.format.as_str(), "jpeg" | "png") {
+                        return Err(invalid("Unsupported reference image format"));
+                    }
+                    let name = format!(
+                        "Visuals/{}.{}",
+                        visual.id.to_string().to_uppercase(),
+                        visual.format
+                    );
+                    if !root.join(&name).is_file() {
+                        return Err(invalid(format!("Missing {name}")));
+                    }
+                }
+                drafts.push(Draft {
+                    id: item.id,
+                    file: item.file,
+                    chapter: chapter.title.clone(),
+                    title: item.title,
+                    text: read(&path)?,
+                    shot_notes: item.shot_notes,
+                    publish_heading: item.publish_heading.unwrap_or_default(),
+                });
+            }
+        }
+        let outline = optional(&root.join("Outline.json"))?;
+        let comments = optional(&root.join("Revision Notes.json"))?;
+        Ok(Self {
+            id: manifest.id,
+            title: manifest.title,
+            kind,
+            drafts,
+            notes,
+            outline: json(outline.as_deref().unwrap_or("{}"), "Outline.json")?,
+            comments: json(comments.as_deref().unwrap_or("[]"), "Revision Notes.json")?,
+        })
+    }
+
+    pub fn article(&self) -> Option<String> {
+        if self.kind != Kind::BlogPost {
+            return None;
+        }
+        let mut blocks = vec![format!("# {}", self.title)];
+        for draft in &self.drafts {
+            if draft.text.trim().is_empty() {
+                continue;
+            }
+            if draft.publish_heading {
+                blocks.push(format!("## {}", draft.title));
+            }
+            blocks.push(draft.text.clone());
+        }
+        Some(blocks.join("\n\n") + "\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(name: &str) -> Project {
+        Project::open(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn reject_incomplete_projects_without_creating_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let manifest = root.join("Manuscript.json");
+        let sheets = root.join("Sheets");
+        fs::create_dir(&sheets).unwrap();
+        let mut book: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/Book/Manuscript.json")).unwrap();
+        for chapter in book["chapters"].as_array().unwrap() {
+            let id = chapter["sheets"][0]["file"].as_str().unwrap();
+            fs::write(sheets.join(format!("{id}.md")), "draft").unwrap();
+        }
+        let write = |value: &serde_json::Value| fs::write(&manifest, value.to_string()).unwrap();
+        write(&book);
+        let opened = Project::open(root).unwrap();
+        assert!(opened.notes.is_empty() && opened.comments.is_empty() && opened.outline.is_empty());
+        assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+        let mut bad = book.clone();
+        bad["version"] = 99.into();
+        write(&bad);
+        assert!(Project::open(root).is_err());
+        for key in ["file", "id"] {
+            let mut bad = book.clone();
+            bad["chapters"][1]["sheets"][0][key] = book["chapters"][0]["sheets"][0][key].clone();
+            write(&bad);
+            assert!(Project::open(root).is_err());
+        }
+        book["chapters"][0]["sheets"][0]["file"] = Uuid::nil().to_string().into();
+        write(&book);
+        assert!(Project::open(root).is_err());
+        assert_eq!(fs::read_dir(&sheets).unwrap().count(), 2);
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), book.to_string());
+        fs::write(&manifest, "{").unwrap();
+        assert!(Project::open(root).is_err());
+    }
+
+    #[test]
+    fn swift_samples() {
+        let book = sample("Book");
+        assert_eq!(book.kind, Kind::Book);
+        assert_eq!(book.drafts[1].chapter, "Café by the quay");
+        assert_eq!(book.outline["premise"], "A record in salt.");
+        assert_eq!(book.notes.len(), 1);
+        assert_eq!(book.comments[0].anchor.sheet_id, book.drafts[0].id);
+        let anchor = &book.comments[0].anchor;
+        let text = &book.drafts[0].text;
+        let range = anchor.locate(text).unwrap();
+        assert_eq!(range.start, text.rfind(&anchor.quote).unwrap());
+        assert!(anchor.locate(&text.repeat(2)).is_none());
+        let post = sample("Post");
+        assert_eq!(
+            post.article().unwrap(),
+            include_str!("../../../fixtures/Post.md")
+        );
+        let script = sample("Script");
+        assert_eq!(script.kind, Kind::YoutubeScript);
+        assert!(script.drafts[1].text.is_empty());
+        assert!(
+            script.drafts[1]
+                .shot_notes
+                .as_ref()
+                .unwrap()
+                .contains("<close>")
+        );
+    }
+}

@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/lumen-core", "crates/lumen-desktop"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
