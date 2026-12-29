@@ -304,12 +304,14 @@ enum NativeEditorChecks {
         let beatGoal = WritingGoal(amount: 3, unit: .readingTime)
         try model.setWritingGoal(beatGoal, replacing: nil, project: script.id, sheet: model.selected)
         try model.setWritingGoal(WritingGoal(amount: 30, unit: .readingTime), replacing: nil, project: script.id)
-        spin(0.45)
+        let beatDeadline = Date().addingTimeInterval(4)
+        while model.goalCount(for: model.sheet) != 3 && Date() < beatDeadline { spin(0.05) }
         try ManuscriptChecks.expect(model.goalCount(for: model.sheet) == 3, "A beat's duration tracks only its narration")
         let secondBeat = script.chapters[0].sheets[1]
         model.select(secondBeat.id)
         model.edit("## [Watch the **tide**](https://example.org/tide).")
-        spin(0.45)
+        let scriptDeadline = Date().addingTimeInterval(4)
+        while model.manuscriptCount(in: .readingTime) != 4 && Date() < scriptDeadline { spin(0.05) }
         let estimate = try model.shortDraft().spokenSeconds
         try ManuscriptChecks.expect(estimate == 4 && model.manuscriptCount(in: .readingTime) == estimate,
                                     "The live script goal and rehearsal time agree across rendered beats and private shot notes")
