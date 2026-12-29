@@ -423,3 +423,27 @@ fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
     assert_eq!(reopened.drafts[1].text, "Sun up");
     assert_eq!(reopened.goal.words(), Some(5));
 }
+
+#[test]
+fn glass_labels_contrast_with_opposite_backdrops() {
+    use super::layout::glass_colors;
+    use gpui::{Rgba, rgb};
+    fn luminance(c: Rgba) -> f32 {
+        let linear = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    }
+    for dark in [false, true] {
+        let (tint, label) = glass_colors(dark);
+        let behind = if dark { rgb(0xffffff) } else { rgb(0) };
+        let background = luminance(behind.blend(tint));
+        let ink = luminance(label);
+        assert!((ink.max(background) + 0.05) / (ink.min(background) + 0.05) >= 4.5);
+        assert!(tint.a < 1.);
+    }
+}

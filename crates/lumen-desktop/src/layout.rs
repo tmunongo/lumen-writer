@@ -33,13 +33,17 @@ pub(super) fn window_material(window: &mut Window, cx: &mut App) -> Option<Nativ
     unsafe { NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx) }.ok()
 }
 
-fn accent(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        rgb(0x7edbd1)
+// GPUI text follows the theme, while AppKit glass can sample a desktop of either brightness.
+pub(super) fn glass_colors(dark: bool) -> (Rgba, Rgba) {
+    if dark {
+        (rgba(0x000000a8), rgb(0xc5fff9))
     } else {
-        rgb(0x086861)
+        (rgba(0xffffff90), rgb(0x002523))
     }
-    .into()
+}
+
+fn accent(cx: &App) -> Hsla {
+    glass_colors(cx.theme().is_dark()).1.into()
 }
 
 fn rail() -> Div {
@@ -875,7 +879,12 @@ impl Render for Editor {
             .size_full()
             .bg(cx.theme().muted)
             .when_some(self.material.clone(), |v, material| {
-                v.child(div().absolute().inset_0().child(material))
+                v.child(div().absolute().inset_0().child(material)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(glass_colors(cx.theme().is_dark()).0),
+                )
             })
             .child(self.foreground(cx))
     }
