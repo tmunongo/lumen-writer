@@ -23,10 +23,11 @@ pub fn find(text: &str, query: &str) -> Option<Range<usize>> {
         .map(|m| m.range())
 }
 
+pub(crate) static SOURCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]").unwrap());
+
 // All spans address the original UTF-8 Markdown, including hidden punctuation.
 pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
-    static SOURCE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]").unwrap());
     static INLINE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\*\*([^*\r\n]+)\*\*|_([^_\r\n]+)_|\*([^*\s][^*\r\n]*)\*").unwrap()
     });

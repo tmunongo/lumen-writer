@@ -388,6 +388,10 @@ impl Editor {
                     cx.quit()
                 }
             }
+            (false, "escape") if self.preview.is_some() && !w.has_active_dialog(cx) => {
+                self.close_preview(w, cx)
+            }
+            _ if self.preview.is_some() => return,
             (true, "o") => self.choose_folder(false, w, cx),
             (true, "n") => self.new_project(w, cx),
             (false, "escape") if self.wizard.is_some() => self.cancel(w, cx),

@@ -119,6 +119,25 @@ fn main() {
             assert_ne!(paper, surface);
             assert_eq!(paper[3], 255);
             frame.save(path.join(format!("{name}.png"))).unwrap();
+            if name == "workspace" || name == "chapter" {
+                cx.update_window(handle, |_, w, cx| {
+                    if name == "chapter" {
+                        w.click("cancel-chapter", cx);
+                    }
+                    w.click("preview", cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+                cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                    .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join(format!("preview-{name}.png")))
+                    .unwrap();
+                cx.update_window(handle, |_, w, cx| w.click("done-preview", cx))
+                    .unwrap();
+                cx.run_until_parked();
+            }
             if name == "writing" {
                 cx.update_window(handle, |_, w, cx| {
                     cx.set_reduce_motion(true);
@@ -140,7 +159,6 @@ fn main() {
             if matches!(name, "writing" | "chapter") {
                 if name == "chapter" {
                     cx.update_window(handle, |_, w, cx| {
-                        w.click("cancel-chapter", cx);
                         w.render_frame(cx);
                     })
                     .unwrap();

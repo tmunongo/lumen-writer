@@ -1,6 +1,7 @@
 extern crate gpui_kit as gpui;
 
 mod layout;
+mod preview;
 mod research;
 mod workspace;
 use gpui::{
@@ -34,6 +35,7 @@ pub struct Editor {
     comments: Vec<Comment>,
     field: Entity<TextareaState>,
     markup: bool,
+    preview: Option<preview::Preview>,
     focus: bool,
     research: bool,
     words: usize,
@@ -132,6 +134,7 @@ impl Editor {
             comments,
             field,
             markup: false,
+            preview: None,
             focus: false,
             research: false,
             words: 0,

@@ -572,3 +572,48 @@ fn format_menu_applies_lists_continues_and_saves(cx: &mut TestAppContext) {
         "- 🌊 Harbour\n- Low tide\n"
     );
 }
+
+#[gpui_kit::test]
+fn preview_includes_current_edits_and_preserves_the_selection(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let book = Project::create(
+        tmp.path(),
+        "Coast",
+        super::Kind::Book,
+        "Harbour\nLandfall",
+        None,
+    )
+    .unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        let field = view.read(cx).field.clone();
+        w.render_frame(cx);
+        w.input("The **tide** rises.", cx);
+        field.update(cx, |input, cx| input.set_selected_range(6..10, cx));
+        w.click("preview", cx);
+        assert!(
+            view.read(cx)
+                .preview
+                .as_ref()
+                .unwrap()
+                .text
+                .contains("The **tide** rises.\n\n## Landfall")
+        );
+        w.click("Chapter", cx);
+        assert!(
+            !view
+                .read(cx)
+                .preview
+                .as_ref()
+                .unwrap()
+                .text
+                .contains("Landfall")
+        );
+        w.press("escape", cx);
+        assert!(view.read(cx).preview.is_none());
+        assert_eq!(field.read(cx).selected_value().as_ref(), "tide");
+        w.input("wind", cx);
+        assert_eq!(field.read(cx).value().as_ref(), "The **wind** rises.");
+    })
+    .unwrap();
+}

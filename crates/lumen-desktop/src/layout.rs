@@ -154,6 +154,9 @@ impl Editor {
                     w.remove_window()
                 }
             }));
+        if let Some(preview) = &self.preview {
+            return self.preview_bar(bar, preview, cx);
+        }
         if wizard {
             return bar
                 .child(
@@ -413,14 +416,15 @@ impl Editor {
         )
     }
 
-    fn paper(&self, cx: &App) -> Div {
+    pub(super) fn paper(&self, cx: &App) -> Div {
         let background = if self.wizard.is_none() && cx.theme().is_dark() {
             rgb(0x25272a).into()
         } else {
             cx.theme().background
         };
         div().flex_1().min_w_0().bg(background).when(
-            self.wizard.is_some() || (self.project.is_some() && !self.focus),
+            self.wizard.is_some()
+                || (self.project.is_some() && !self.focus && self.preview.is_none()),
             |v| v.rounded_tl(px(16.)),
         )
     }
@@ -753,6 +757,9 @@ impl Editor {
         if let Some(form) = &self.wizard {
             return view.child(self.wizard_view(form, cx));
         }
+        if let Some(preview) = &self.preview {
+            return view.child(self.preview_page(preview, cx));
+        }
         let research = self.research && !self.focus;
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.project.as_ref().is_some_and(|p| !p.writable());
@@ -835,6 +842,13 @@ impl Editor {
                             .on_click(cx.listener(|this, _, w, cx| this.toggle_research(w, cx))),
                     )
                 },
+            )
+            .child(
+                Button::new("preview")
+                    .small()
+                    .ghost()
+                    .label("Preview")
+                    .on_click(cx.listener(|this, _, w, cx| this.open_preview(false, w, cx))),
             )
             .child(
                 Button::new("focus")
