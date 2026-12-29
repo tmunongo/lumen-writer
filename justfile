@@ -49,3 +49,7 @@ bump part="patch":
 # Set an exact SemVer, including prerelease or build metadata.
 set-version version:
     @{{python}} scripts/version.py set "$1"
+
+# Test bumps and rollback in a disposable workspace.
+test-version:
+    @{{python}} scripts/test-version.py
