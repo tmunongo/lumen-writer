@@ -13,8 +13,14 @@ pub(super) struct Wizard {
     pub outline: Entity<TextareaState>,
 }
 
-pub(super) struct GoalEditor {
-    pub index: Option<usize>,
+#[derive(Clone, Copy)]
+pub(super) enum SidebarAction {
+    Chapter,
+    Goal(Option<usize>),
+}
+
+pub(super) struct SidebarForm {
+    pub action: SidebarAction,
     pub input: Entity<InputState>,
     pub error: Option<String>,
 }
@@ -53,7 +59,7 @@ impl Editor {
             .unwrap_or_default();
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
         name.update(cx, |input, cx| input.focus(window, cx));
-        self.goal_editor = None;
+        self.sidebar_form = None;
         self.wizard = Some(Wizard {
             kind: Kind::Book,
             name,
@@ -133,9 +139,9 @@ impl Editor {
         self.load(result, window, cx);
     }
 
-    pub(super) fn edit_goal(
+    pub(super) fn open_form(
         &mut self,
-        index: Option<usize>,
+        action: SidebarAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -143,39 +149,58 @@ impl Editor {
             return;
         }
         let Some(project) = &self.project else { return };
-        let goal = index.map_or(&project.goal, |i| &project.drafts[i].goal);
-        let value = goal.words().map(|n| n.to_string()).unwrap_or_default();
+        let (placeholder, value) = match action {
+            SidebarAction::Chapter => ("Chapter title", String::new()),
+            SidebarAction::Goal(index) => {
+                let goal = index.map_or(&project.goal, |i| &project.drafts[i].goal);
+                (
+                    "Words",
+                    goal.words().map(|n| n.to_string()).unwrap_or_default(),
+                )
+            }
+        };
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Words")
+                .placeholder(placeholder)
                 .default_value(value)
         });
         input.update(cx, |v, cx| {
             v.focus(window, cx);
             v.select_all(window, cx);
         });
-        self.goal_editor = Some(GoalEditor {
-            index,
+        self.sidebar_form = Some(SidebarForm {
+            action,
             input,
             error: None,
         });
         cx.notify();
     }
 
-    pub(super) fn close_goal(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if save && let (Some(form), Some(project)) = (&mut self.goal_editor, &mut self.project) {
-            let result = parse_goal(&form.input.read(cx).value()).and_then(|n| {
-                project
-                    .set_word_goal(form.index, n)
-                    .map_err(|e| e.to_string())
-            });
+    pub(super) fn finish_form(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if save && !self.flush(cx) {
+            return;
+        }
+        if save && let (Some(form), Some(project)) = (&mut self.sidebar_form, &mut self.project) {
+            let value = form.input.read(cx).value();
+            let result = match form.action {
+                SidebarAction::Goal(index) => parse_goal(&value)
+                    .and_then(|n| project.set_word_goal(index, n).map_err(|e| e.to_string())),
+                SidebarAction::Chapter => match project.add_chapter(&value) {
+                    Ok(index) => {
+                        self.show_draft(index, true, window, cx);
+                        self.draft_scroll.scroll_to_bottom();
+                        return;
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
+            };
             if let Err(e) = result {
                 form.error = Some(e);
                 cx.notify();
                 return;
             }
         }
-        self.goal_editor = None;
+        self.sidebar_form = None;
         self.field.update(cx, |v, cx| v.focus(window, cx));
         cx.notify();
     }
@@ -193,6 +218,7 @@ impl Editor {
                 }
                 self.comments = std::mem::take(&mut project.comments);
                 self.project = Some(project);
+                self.draft_scroll = ScrollHandle::new();
                 self.wizard = None;
                 self.markup = false;
                 self.focus = false;
@@ -351,8 +377,8 @@ impl Editor {
         let key = &event.keystroke;
         let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
         let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
-        let editing_goal = self
-            .goal_editor
+        let editing_form = self
+            .sidebar_form
             .as_ref()
             .is_some_and(|g| g.input.read(cx).focus_handle(cx).is_focused(w));
         match (cmd, key.key.as_str()) {
@@ -366,9 +392,9 @@ impl Editor {
             (false, "escape") if self.wizard.is_some() => self.cancel(w, cx),
             (true, "enter") if self.wizard.is_some() => self.create(w, cx),
             _ if self.wizard.is_some() => return,
-            (false, "escape") if self.goal_editor.is_some() => self.close_goal(false, w, cx),
-            (_, "enter") if editing_goal => self.close_goal(true, w, cx),
-            _ if editing_goal => return,
+            (false, "escape") if self.sidebar_form.is_some() => self.finish_form(false, w, cx),
+            (_, "enter") if editing_form => self.finish_form(true, w, cx),
+            _ if editing_form => return,
             (true, "p") if self.project.is_some() => {
                 self.focus = false;
                 cx.notify();

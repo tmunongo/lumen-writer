@@ -18,15 +18,19 @@ Run these from the repository root, one at a time.
 
 The wizard creates a new subfolder and opens the first draft. A blank outline gives you one draft. To test navigation, start with two lines, write in each draft, then use **Search project** in the title bar to find a heading or phrase. Press Enter to open the first match or choose one in the sidebar. Close and reopen the named subfolder with **Open Project** to check your edits. Use Cmd on Mac or Ctrl on Windows and Linux with N for new, O for open, P for search and S for save.
 
-**Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination, full recovery and editing the outline after creation remain open work.
+In a writable book, choose **+ Chapter** beside **Manuscript**, enter the title and press Enter. Lumen saves the current draft, appends a chapter with an opening sheet and puts the caret there. Escape cancels. If you see **Read only**, open a project created with the desktop wizard.
+
+Set an optional **Word goal** in the wizard or click **Project** or **Draft** under **Word goals** in the sidebar. Save an empty field to clear a target. Project progress includes all drafts and the current unsaved text. Counts use whitespace-separated words, matching Swift. A draft target belongs to the selected sheet, point or beat. The desktop app leaves other Swift goal measures alone.
+
+**Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination, full recovery and reordering sections remain open work.
 
 **Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads notes, outlines and comments without a research or shot inspector. Comment marks require an exact, unique match of the quotation and its context. Formatting commands operate on a selection within a single paragraph.
 
 ### Checks before the next stage
 
 - `./scripts/check` on macOS reopens the Swift samples and compares exports with [the reference files](../fixtures/) before the existing checks. Keep the samples unchanged. Private book notes, takeaways, comments and unpublished blog prompts must stay out of public copy. Only the shooting copy includes images and cues.
-- `cargo test --workspace --locked` exercises the wizard, search, autosave, reopening, conflict recovery, blog Markdown output, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
-- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
+- `cargo test --workspace --locked` exercises the wizard, chapter creation, word goals, search, autosave, reopening, conflict recovery, blog Markdown output, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
+- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `chapter.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
 - [Desktop CI](../.github/workflows/desktop.yml) builds and tests the Rust workspace on macOS, Windows and Linux. Record the actual results and the hands-on Stage 1 trials before deciding to proceed. Keep the Mac replacement decision separate from the editor decision.
 
 ## Stage 0 · Capture what works today
@@ -64,7 +68,7 @@ Implement read-only open first. Follow [Manuscript.swift](../Lumen/Manuscript.sw
 
 The branch now opens in the project wizard. Test each type with an empty outline and with several named sections. Check that a duplicate name leaves the existing project and the form intact. Write in two sections, search for a phrase from the title bar, reopen the project and compare both drafts. Keep the writing area opaque when the backdrop changes.
 
-**Next parity check.** Add, rename, reorder and remove sections after creation, then reopen and verify the draft identities and order. Test keyboard navigation, the native folder chooser, window controls, contrast and sidebar blur on each desktop. Keep structural edits on test projects until the recovery checks below pass.
+**Next parity check.** Add points and beats to existing short projects. Rename, reorder and remove sections, then reopen and verify the draft identities and order. Test keyboard navigation, the native folder chooser, window controls, contrast and sidebar blur on each desktop. Keep structural edits on test projects until the recovery checks below pass.
 
 ## Stage 3 · Trust local saves and recovery
 

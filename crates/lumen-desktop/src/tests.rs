@@ -358,7 +358,7 @@ fn project_and_draft_goals_follow_the_active_text(cx: &mut TestAppContext) {
         w.click("draft-goal", cx);
         w.input("0", cx);
         w.click("save-goal", cx);
-        assert!(view.read(cx).goal_editor.as_ref().unwrap().error.is_some());
+        assert!(view.read(cx).sidebar_form.as_ref().unwrap().error.is_some());
         w.click("cancel-goal", cx);
         w.click("draft-goal", cx);
         w.input("2", cx);
@@ -373,4 +373,46 @@ fn project_and_draft_goals_follow_the_active_text(cx: &mut TestAppContext) {
     let book = Project::open(&tmp.path().join("Tides")).unwrap();
     assert_eq!(book.goal.words(), Some(10));
     assert_eq!(book.drafts[0].goal.words(), Some(2));
+}
+
+#[gpui_kit::test]
+fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
+    use gpui::test::TestQueryExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let book = Project::create(tmp.path(), "Shore", super::Kind::Book, "Arrival", Some(5)).unwrap();
+    let mut other = Project::open(book.root()).unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("A first line", cx);
+        w.click("add-chapter", cx);
+        w.click("create-chapter", cx);
+        assert!(view.read(cx).sidebar_form.as_ref().unwrap().error.is_some());
+        w.click("cancel-chapter", cx);
+        w.click("add-chapter", cx);
+        w.input("Low tide 🌊", cx);
+        w.press("enter", cx);
+        assert_eq!(view.read(cx).current, 1);
+        assert_eq!(view.read(cx).words, 0);
+        w.input("Sun up", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.find_by_label("Edit Project word goal, 5 / 5");
+        w.click(("draft", 0usize), cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).value().as_ref(),
+            "A first line"
+        );
+    })
+    .unwrap();
+    assert!(other.add_chapter("Stale").is_err());
+    let reopened = Project::open(other.root()).unwrap();
+    assert_eq!(reopened.drafts.len(), 2);
+    assert_eq!(reopened.drafts[0].text, "A first line");
+    assert_eq!(reopened.drafts[1].chapter, "Low tide 🌊");
+    assert_eq!(reopened.drafts[1].text, "Sun up");
+    assert_eq!(reopened.goal.words(), Some(5));
 }

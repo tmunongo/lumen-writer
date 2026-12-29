@@ -45,13 +45,18 @@ fn main() {
             ("compact", 800., 590.),
             ("workspace", 1080., 740.),
             ("writing", 1080., 740.),
+            ("chapter", 800., 590.),
         ] {
             let handle = cx
                 .open_window(size(px(width), px(height)), |window, cx| {
-                    let editor = if name == "writing" {
+                    let editor = if name == "writing" || name == "chapter" {
                         let mut book = lumen_core::Project::create(
                             tmp.path(),
-                            "The Crossing",
+                            if name == "chapter" {
+                                "Night watch"
+                            } else {
+                                "The Crossing"
+                            },
                             lumen_core::Kind::Book,
                             "The harbour\nA change of wind\nLandfall",
                             Some(1200),
@@ -77,6 +82,9 @@ fn main() {
                 window.render_frame(cx);
                 if name == "compact" {
                     window.click("script", cx);
+                } else if name == "chapter" {
+                    window.click("add-chapter", cx);
+                    window.input("The last crossing", cx);
                 }
                 window.render_frame(cx);
             })

@@ -3,7 +3,7 @@ use gpui::{
     assets::IconName as Glyph,
     component::{Disableable, Icon, Theme, TitleBar, input::Input},
 };
-use workspace::Wizard;
+use workspace::{SidebarAction, SidebarForm, Wizard};
 
 pub fn configure_theme(cx: &mut App) {
     Theme::global_mut(cx).ring = rgb(0x218780).into();
@@ -428,6 +428,61 @@ impl Editor {
             .child(content)
     }
 
+    fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
+        let (title, field, cancel, submit) = match form.action {
+            SidebarAction::Chapter => (
+                "New chapter",
+                "chapter-title",
+                "cancel-chapter",
+                "create-chapter",
+            ),
+            SidebarAction::Goal(index) => (
+                if index.is_some() {
+                    "Draft word goal"
+                } else {
+                    "Project word goal"
+                },
+                "target",
+                "cancel-goal",
+                "save-goal",
+            ),
+        };
+        let chapter = matches!(form.action, SidebarAction::Chapter);
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .child(section(title))
+            .child(Input::new(&form.input).id(field).aria_label(title).small())
+            .when(!chapter, |v| {
+                v.child(div().text_xs().child("Leave blank to remove the goal."))
+            })
+            .when_some(form.error.clone(), |d, e| {
+                d.child(div().text_xs().text_color(cx.theme().danger).child(e))
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new(cancel)
+                            .small()
+                            .ghost()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, w, cx| this.finish_form(false, w, cx))),
+                    )
+                    .child(
+                        Button::new(submit)
+                            .small()
+                            .primary()
+                            .label(if chapter { "Add chapter" } else { "Save" })
+                            .on_click(cx.listener(|this, _, w, cx| this.finish_form(true, w, cx))),
+                    ),
+            )
+    }
+
     fn goals(&self, project: &Project, cx: &mut Context<Self>) -> Div {
         let mut panel = div()
             .flex()
@@ -437,48 +492,6 @@ impl Editor {
             .py_2()
             .border_t_1()
             .border_color(cx.theme().border);
-        if let Some(form) = &self.goal_editor {
-            return panel
-                .child(section(if form.index.is_some() {
-                    "Draft word goal"
-                } else {
-                    "Project word goal"
-                }))
-                .child(
-                    Input::new(&form.input)
-                        .id("target")
-                        .aria_label("Word goal")
-                        .small(),
-                )
-                .child(div().text_xs().child("Leave blank to remove the goal."))
-                .when_some(form.error.clone(), |d, e| {
-                    d.child(div().text_xs().text_color(cx.theme().danger).child(e))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            Button::new("cancel-goal")
-                                .small()
-                                .ghost()
-                                .label("Cancel")
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.close_goal(false, w, cx)),
-                                ),
-                        )
-                        .child(
-                            Button::new("save-goal")
-                                .small()
-                                .primary()
-                                .label("Save")
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.close_goal(true, w, cx)),
-                                ),
-                        ),
-                );
-        }
         let total = self.words
             + project
                 .drafts
@@ -524,7 +537,9 @@ impl Editor {
                         .w_full()
                         .accessibility_label(format!("Edit {label} word goal, {text}"))
                         .child(row)
-                        .on_click(cx.listener(move |this, _, w, cx| this.edit_goal(index, w, cx))),
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.open_form(SidebarAction::Goal(index), w, cx)
+                        })),
                 )
             } else {
                 panel.child(row)
@@ -564,6 +579,7 @@ impl Editor {
         let results = self.results(cx);
         let mut list = div()
             .id("draft-list")
+            .track_scroll(&self.draft_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
@@ -633,14 +649,47 @@ impl Editor {
         self.sidebar(
             rail()
                 .child(heading)
-                .child(div().px_2().text_xs().text_color(accent(cx)).child(group))
+                .child(
+                    div()
+                        .pl_2()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_xs().text_color(accent(cx)).child(group))
+                        .when(project.kind == Kind::Book && project.writable(), |row| {
+                            row.child(
+                                Button::new("add-chapter")
+                                    .small()
+                                    .ghost()
+                                    .icon(Icon::new(Glyph::Plus))
+                                    .label("Chapter")
+                                    .accessibility_label("Add chapter")
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.open_form(SidebarAction::Chapter, w, cx)
+                                    })),
+                            )
+                        }),
+                )
+                .when_some(
+                    self.sidebar_form
+                        .as_ref()
+                        .filter(|f| matches!(f.action, SidebarAction::Chapter)),
+                    |rail, f| rail.child(self.form_view(f, cx)),
+                )
                 .child(list)
-                .when(
-                    project.writable()
+                .map(|rail| match &self.sidebar_form {
+                    Some(f) if matches!(f.action, SidebarAction::Goal(_)) => {
+                        rail.child(self.form_view(f, cx))
+                    }
+                    Some(_) => rail,
+                    None if project.writable()
                         || project.goal.words().is_some()
-                        || project.drafts[self.current].goal.words().is_some(),
-                    |rail| rail.child(self.goals(project, cx)),
-                ),
+                        || project.drafts[self.current].goal.words().is_some() =>
+                    {
+                        rail.child(self.goals(project, cx))
+                    }
+                    None => rail,
+                }),
             cx,
         )
     }

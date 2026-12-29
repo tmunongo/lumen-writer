@@ -1,5 +1,5 @@
 use super::{Kind, Manifest, Project, invalid, json, read};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -24,6 +24,32 @@ pub(super) fn is_desktop_project(root: &Path, project: Uuid) -> bool {
     let marker = root.join(MARKER);
     marker.symlink_metadata().is_ok_and(|m| m.is_file())
         && read(&marker).is_ok_and(|s| s == project.to_string())
+}
+
+fn chapter(title: &str, sheet: Uuid, file: Uuid) -> Value {
+    json!({"id":id(),"title":title,"sheets":[{
+        "title":"Opening","id":sheet.to_string().to_uppercase(),"file":file.to_string().to_uppercase()
+    }]})
+}
+
+fn stale() -> io::Error {
+    invalid("Project changed on disk. Reopen it before editing the manuscript.")
+}
+
+fn matches_id(v: &Value, id: Uuid) -> bool {
+    v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()) == Some(id)
+}
+
+fn replace_manifest(root: &Path, original: &str, book: &Value) -> io::Result<()> {
+    let path = root.join("Manuscript.json");
+    let mut pending = NamedTempFile::new_in(root)?;
+    serde_json::to_writer_pretty(&mut pending, book)?;
+    pending.as_file().sync_all()?;
+    if read(&path)? != original {
+        return Err(stale());
+    }
+    pending.persist(&path)?;
+    Ok(())
 }
 
 fn validate_goal(target: Option<i64>) -> io::Result<()> {
@@ -95,13 +121,13 @@ impl Project {
         fs::create_dir(&folder)?;
         fs::create_dir(root.join("Notes"))?;
         for title in titles {
-            let file = id();
-            create_file(&folder.join(format!("{file}.md")), b"")?;
-            let sheet = |label: &str| json!({"title":label,"id":id(),"file":file});
+            let file = Uuid::new_v4();
+            let name = file.to_string().to_uppercase();
+            create_file(&folder.join(format!("{name}.md")), b"")?;
             if kind == Kind::Book {
-                chapters.push(json!({"id":id(),"title":title,"sheets":[sheet("Opening")]}));
+                chapters.push(chapter(title, Uuid::new_v4(), file));
             } else {
-                sheets.push(sheet(title));
+                sheets.push(json!({"title":title,"id":id(),"file":name}));
             }
         }
         if kind != Kind::Book {
@@ -138,22 +164,70 @@ impl Project {
         Ok(guard)
     }
 
-    pub fn set_word_goal(&mut self, index: Option<usize>, target: Option<i64>) -> io::Result<()> {
-        validate_goal(target)?;
-        let _guard = self.lock()?;
+    fn current_manifest(&self) -> io::Result<(String, Value)> {
         let path = self.root.join("Manuscript.json");
+        if !path.symlink_metadata()?.is_file() {
+            return Err(stale());
+        }
         let original = read(&path)?;
-        // Patch only the selected goal so Swift metadata and other measures survive.
-        let mut book: serde_json::Value = json(&original, "Manuscript.json")?;
-        let matches_id = |v: &serde_json::Value, id| {
-            v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()) == Some(id)
-        };
-        let stale = || invalid("Project changed on disk. Reopen it before editing goals.");
+        let book: Value = json(&original, "Manuscript.json")?;
         if !matches_id(&book, self.id)
             || book["version"] != if self.kind == Kind::Book { 1 } else { 2 }
         {
             return Err(stale());
         }
+        Ok((original, book))
+    }
+
+    pub fn add_chapter(&mut self, title: &str) -> io::Result<usize> {
+        let title = title.trim();
+        if self.kind != Kind::Book || title.is_empty() || title.contains(char::is_control) {
+            return Err(invalid("Enter a chapter title."));
+        }
+        let _guard = self.lock()?;
+        let (original, mut book) = self.current_manifest()?;
+        let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
+        let mut drafts = self.drafts.iter();
+        for item in chapters.iter() {
+            for sheet in item["sheets"].as_array().ok_or_else(stale)? {
+                let draft = drafts.next().ok_or_else(stale)?;
+                if !matches_id(sheet, draft.id) || item["title"] != draft.chapter {
+                    return Err(stale());
+                }
+            }
+        }
+        if drafts.next().is_some() {
+            return Err(stale());
+        }
+        let folder = self.root.join("Sheets");
+        if !folder.symlink_metadata()?.is_dir() {
+            return Err(stale());
+        }
+        let sheet = Uuid::new_v4();
+        let file = Uuid::new_v4();
+        chapters.push(chapter(title, sheet, file));
+        // Publish the sheet first so a crash can only leave an unreferenced empty file.
+        let path = folder.join(format!("{}.md", file.to_string().to_uppercase()));
+        create_file(&path, b"")?;
+        replace_manifest(&self.root, &original, &book)?;
+        self.drafts.push(super::Draft {
+            id: sheet,
+            file,
+            chapter: title.into(),
+            title: "Opening".into(),
+            text: String::new(),
+            words: 0,
+            goal: Default::default(),
+            shot_notes: None,
+            publish_heading: false,
+        });
+        Ok(self.drafts.len() - 1)
+    }
+
+    pub fn set_word_goal(&mut self, index: Option<usize>, target: Option<i64>) -> io::Result<()> {
+        validate_goal(target)?;
+        let _guard = self.lock()?;
+        let (original, mut book) = self.current_manifest()?;
         let (goal, node) = if let Some(index) = index {
             let draft = self.drafts.get_mut(index).ok_or_else(stale)?;
             let sheet = book["chapters"]
@@ -179,13 +253,7 @@ impl Project {
                 .remove("writingGoal");
         }
         let next = node.get("writingGoal").cloned();
-        let mut pending = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer_pretty(&mut pending, &book)?;
-        pending.as_file().sync_all()?;
-        if read(&path)? != original {
-            return Err(stale());
-        }
-        pending.persist(&path)?;
+        replace_manifest(&self.root, &original, &book)?;
         goal.0 = next;
         Ok(())
     }
