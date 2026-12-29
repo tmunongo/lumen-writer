@@ -6,6 +6,8 @@ pub enum Style {
     Bold,
     Italic,
     Syntax,
+    Bullet,
+    Quote,
     Source(String),
 }
 
@@ -23,43 +25,41 @@ pub fn find(text: &str, query: &str) -> Option<Range<usize>> {
 
 // All spans address the original UTF-8 Markdown, including hidden punctuation.
 pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
-    static HEAD: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?m)^(#{1,6} )([^\r\n]+)").unwrap());
+    static SOURCE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]").unwrap());
     static INLINE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-        r"\[\^(?:([1-9][0-9]*)-)?src-([0-9a-fA-F-]{36})\]|\*\*([^*\r\n]+)\*\*|_([^_\r\n]+)_|\*([^*\r\n]+)\*"
-    ).unwrap()
+        Regex::new(r"\*\*([^*\r\n]+)\*\*|_([^_\r\n]+)_|\*([^*\s][^*\r\n]*)\*").unwrap()
     });
     let mut spans = Vec::new();
-    for capture in HEAD.captures_iter(text) {
-        spans.push((capture.get(1).unwrap().range(), Style::Syntax));
-        spans.push((capture.get(2).unwrap().range(), Style::Bold));
+    for capture in crate::format::BLOCK.captures_iter(text) {
+        let prefix = capture.get(1).unwrap();
+        match prefix.as_str() {
+            "> " => spans.push((prefix.range(), Style::Quote)),
+            "- " | "* " | "+ " => spans.push((prefix.range(), Style::Bullet)),
+            _ => {
+                spans.push((prefix.range(), Style::Syntax));
+                if let Some(body) = capture.get(2).filter(|m| !m.is_empty()) {
+                    spans.push((body.range(), Style::Bold));
+                }
+            }
+        }
     }
     for capture in INLINE.captures_iter(text) {
         let full = capture.get(0).unwrap().range();
-        if let Some(id) = capture.get(2) {
-            if uuid::Uuid::parse_str(id.as_str()).is_ok() {
-                spans.push((
-                    full,
-                    Style::Source(capture.get(1).map_or("source", |m| m.as_str()).into()),
-                ));
-            }
-            continue;
-        }
-        if capture.get(4).is_some()
+        if capture.get(2).is_some()
             && (text[..full.start].ends_with(char::is_alphanumeric)
                 || text[full.end..].starts_with(char::is_alphanumeric))
         {
             continue;
         }
         let body = capture
-            .get(3)
-            .or(capture.get(4))
-            .or(capture.get(5))
+            .get(1)
+            .or(capture.get(2))
+            .or(capture.get(3))
             .unwrap()
             .range();
         spans.push((full.start..body.start, Style::Syntax));
-        let style = if capture.get(3).is_some() {
+        let style = if capture.get(1).is_some() {
             Style::Bold
         } else {
             Style::Italic
@@ -67,12 +67,30 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
         spans.push((body.clone(), style));
         spans.push((body.end..full.end, Style::Syntax));
     }
+    // Citations can appear inside emphasis.
+    for capture in SOURCE.captures_iter(text) {
+        if uuid::Uuid::parse_str(&capture[2]).is_ok() {
+            spans.push((
+                capture.get(0).unwrap().range(),
+                Style::Source(capture.get(1).map_or("source", |m| m.as_str()).into()),
+            ));
+        }
+    }
     spans
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn emphasized_list_items_keep_their_citations() {
+        let text = "* **Tide[^3-src-CE620E3D-8BE7-4405-883A-02F986BE0E2B]**";
+        let runs = spans(text);
+        assert!(runs.contains(&(0..2, Style::Bullet)));
+        assert!(runs.contains(&(4..text.len() - 2, Style::Bold)));
+        assert!(runs.contains(&(8..text.len() - 2, Style::Source("3".into()))));
+    }
+
     #[test]
     fn markup_uses_source_bytes() {
         let text = "## 🌊\r\n**e\u{301}** _水_ snake_case_word [^3-src-CE620E3D-8BE7-4405-883A-02F986BE0E2B]";

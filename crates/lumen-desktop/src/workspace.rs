@@ -422,8 +422,12 @@ impl Editor {
                 self.flush(cx);
             }
             (true, "f") if key.modifiers.shift => self.toggle_focus(w, cx),
-            (true, "b") if !searching => self.emphasis("**", w, cx),
-            (true, "i") if !searching => self.emphasis("_", w, cx),
+            (true, "b") if self.field.read(cx).focus_handle(cx).is_focused(w) => {
+                self.apply_format(Format::Bold, w, cx)
+            }
+            (true, "i") if self.field.read(cx).focus_handle(cx).is_focused(w) => {
+                self.apply_format(Format::Italic, w, cx)
+            }
             _ => return,
         }
         cx.stop_propagation();

@@ -2,7 +2,10 @@ use super::*;
 use gpui::{
     assets::IconName as Glyph,
     component::{
-        Disableable, Icon, Selectable, Theme, TitleBar, button::ButtonCustomVariant, input::Input,
+        Disableable, Icon, Selectable, Theme, TitleBar,
+        button::ButtonCustomVariant,
+        input::{Enter, Input},
+        menu::{DropdownMenu, PopupMenuItem},
     },
 };
 use workspace::{SidebarAction, SidebarForm, Wizard};
@@ -482,7 +485,6 @@ impl Editor {
             .flex()
             .flex_col()
             .gap_2()
-            .px_2()
             .py_2()
             .border_t_1()
             .border_color(cx.theme().border);
@@ -494,7 +496,7 @@ impl Editor {
                 .filter(|(i, _)| *i != self.current)
                 .map(|(_, d)| d.words)
                 .sum::<usize>();
-        panel = panel.child(section("Word goals"));
+        panel = panel.child(section("Word goals").px_3());
         for (id, label, index, count, goal) in [
             ("project-goal", "Project", None, total, &project.goal),
             (
@@ -552,7 +554,7 @@ impl Editor {
                 panel = panel
                     .child(
                         div()
-                            .w_full()
+                            .mx_3()
                             .h(px(4.))
                             .rounded_full()
                             .bg(cx.theme().foreground.opacity(0.12))
@@ -564,7 +566,7 @@ impl Editor {
                                     .bg(color),
                             ),
                     )
-                    .child(div().text_xs().child(status));
+                    .child(div().px_3().text_xs().child(status));
             }
         }
         panel
@@ -689,6 +691,56 @@ impl Editor {
             })
     }
 
+    fn format_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let editor = cx.entity();
+        Button::new("format")
+            .small()
+            .ghost()
+            .label("Format")
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let view = editor.read(cx);
+                let input = view.field.read(cx);
+                let text = input.value();
+                let selection = input.selected_range();
+                let empty = text[selection.clone()].trim().is_empty();
+                menu = menu.min_w(px(210.)).accessibility_label("Format");
+                for (format, label) in [
+                    (Format::Bold, "Bold"),
+                    (Format::Italic, "Italic"),
+                    (Format::Body, "Body"),
+                    (Format::Heading, "Heading"),
+                    (Format::Subheading, "Subheading"),
+                    (Format::Quote, "Block Quotation"),
+                    (Format::Bullet, "Bulleted List"),
+                ] {
+                    if format == Format::Body {
+                        menu = menu.separator();
+                    }
+                    let editor = editor.clone();
+                    let item = if format.inline() {
+                        PopupMenuItem::element(move |_, _| {
+                            div()
+                                .when(format == Format::Bold, |d| d.font_weight(FontWeight::BOLD))
+                                .when(format == Format::Italic, |d| d.italic())
+                                .child(label)
+                        })
+                        .accessibility_label(label)
+                    } else {
+                        PopupMenuItem::new(label)
+                    };
+                    menu = menu.item(
+                        item.disabled(format.inline() && empty)
+                            .checked(format.active(&text, selection.clone()))
+                            .on_click(move |_, w, cx| {
+                                editor.update(cx, |view, cx| view.apply_format(format, w, cx))
+                            }),
+                    );
+                }
+                menu
+            })
+    }
+
     fn foreground(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let view = div()
             .occlude()
@@ -719,6 +771,11 @@ impl Editor {
                     element = element
                         .text_sm()
                         .text_color(cx.theme().link)
+                        .child(ctx.token().label().clone());
+                } else if ctx.token().id().as_ref() == "block" {
+                    element = element
+                        .w(px(20.))
+                        .text_color(accent(cx))
                         .child(ctx.token().label().clone());
                 } else {
                     element = element.w(px(0.));
@@ -753,22 +810,7 @@ impl Editor {
                         .child(title),
                 )
             })
-            .when(!readonly, |bar| {
-                bar.child(
-                    Button::new("bold")
-                        .ghost()
-                        .small()
-                        .label("Bold")
-                        .on_click(cx.listener(|this, _, w, cx| this.emphasis("**", w, cx))),
-                )
-                .child(
-                    Button::new("italic")
-                        .ghost()
-                        .small()
-                        .label("Italic")
-                        .on_click(cx.listener(|this, _, w, cx| this.emphasis("_", w, cx))),
-                )
-            })
+            .when(!readonly, |bar| bar.child(self.format_menu(cx)))
             .when(self.project.is_none(), |bar| bar.child(div().flex_1()))
             .child(
                 Button::new("markup")
@@ -875,7 +917,17 @@ impl Editor {
                     .justify_center()
                     .px_8()
                     .pt_6()
-                    .child(div().max_w(px(680.)).size_full().child(field)),
+                    .child(
+                        div()
+                            .max_w(px(680.))
+                            .size_full()
+                            .capture_action(cx.listener(|this, enter: &Enter, w, cx| {
+                                if !enter.shift && !enter.secondary && this.continue_list(w, cx) {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(field),
+                    ),
             )
             .when(!self.focus, |v| v.child(footer));
         view.child(

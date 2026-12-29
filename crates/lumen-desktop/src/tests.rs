@@ -50,7 +50,8 @@ fn presentation_preserves_selection_and_undo(cx: &mut TestAppContext) {
         assert_eq!(field.read(cx).selected_range(), selected);
         window.click("focus", cx);
         window.click("markup", cx);
-        window.click("bold", cx);
+        window.click("format", cx);
+        window.click(0usize, cx);
         assert_eq!(
             field.read(cx).value().as_ref(),
             SAMPLE.replacen("harbour", "**harbour**", 1)
@@ -142,10 +143,10 @@ fn long_chapter(cx: &mut TestAppContext) {
 fn paste_and_format_a_wrapped_selection(cx: &mut TestAppContext) {
     use gpui::test::TestQueryExt;
     let (handle, view) = editor(cx, None, "");
+    let body = "First tide 🌊 and second tide. ".repeat(12);
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         let field = view.read(cx).field.clone();
-        let body = "First tide 🌊 and second tide. ".repeat(12);
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(body.clone()));
         window.press(
             if cfg!(target_os = "macos") {
@@ -161,14 +162,33 @@ fn paste_and_format_a_wrapped_selection(cx: &mut TestAppContext) {
         );
         let end = body.trim_end().len();
         field.update(cx, |input, cx| input.set_selected_range(0..end, cx));
-        window.click("italic", cx);
+        window.click("format", cx);
+        window.click(1usize, cx);
         assert_eq!(field.read(cx).selected_value().as_ref(), body.trim_end());
         assert_eq!(
             field.read(cx).value().as_ref(),
             format!("_{}_ ", body.trim_end())
         );
-        window.click("italic", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        let field = view.read(cx).field.clone();
+        window.click("format", cx);
+        window.click(1usize, cx);
         assert_eq!(field.read(cx).value().as_ref(), body);
+        window.press(
+            if cfg!(target_os = "macos") {
+                "cmd-b"
+            } else {
+                "ctrl-b"
+            },
+            cx,
+        );
+        assert_eq!(
+            field.read(cx).value().as_ref(),
+            format!("**{}** ", body.trim_end())
+        );
     })
     .unwrap();
 }
@@ -482,5 +502,73 @@ fn chapter_research_saves_privately_and_cites_at_caret(cx: &mut TestAppContext) 
     assert_eq!(
         book.sources[0].takeaway(book.drafts[1].chapter_id),
         Some("Local takeaway")
+    );
+}
+
+#[gpui_kit::test]
+fn changing_block_style_keeps_the_selection_and_citation(cx: &mut TestAppContext) {
+    let text = "🌊 Harbour[^1-src-CE620E3D-8BE7-4405-883A-02F986BE0E2B]\nLow tide";
+    let (handle, view) = editor(cx, None, text);
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        view.read(cx).field.clone().update(cx, |input, cx| {
+            input.set_selected_range("🌊 ".len().."🌊 Harbour".len(), cx);
+        });
+    })
+    .unwrap();
+    for (item, prefix) in [(4usize, "# "), (5, "## "), (6, "> "), (3, "")] {
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.click("format", cx);
+            w.click(item, cx);
+            let field = view.read(cx).field.read(cx);
+            assert_eq!(field.value().as_ref(), format!("{prefix}{text}"));
+            assert_eq!(field.selected_value().as_ref(), "Harbour");
+            assert!(
+                field
+                    .tokens()
+                    .iter()
+                    .any(|t| t.token().label().as_ref() == "[1]")
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn format_menu_applies_lists_continues_and_saves(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let book = Project::create(tmp.path(), "Coast", super::Kind::Book, "One\nTwo", None).unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        let field = view.read(cx).field.clone();
+        w.render_frame(cx);
+        let text = "🌊 Harbour\nLow tide";
+        w.input(text, cx);
+        field.update(cx, |input, cx| input.set_selected_range(0..text.len(), cx));
+        w.click("format", cx);
+        w.click(7usize, cx);
+        assert_eq!(field.read(cx).value().as_ref(), "- 🌊 Harbour\n- Low tide");
+        assert_eq!(field.read(cx).tokens().len(), 2);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        let field = view.read(cx).field.clone();
+        let end = field.read(cx).value().len();
+        field.update(cx, |input, cx| input.set_selected_range(end..end, cx));
+        w.press("enter", cx);
+        assert_eq!(
+            field.read(cx).value().as_ref(),
+            "- 🌊 Harbour\n- Low tide\n- "
+        );
+        w.press("enter", cx);
+        assert!(field.read(cx).value().ends_with("tide\n"));
+        w.click("next", cx);
+    })
+    .unwrap();
+    assert_eq!(
+        Project::open(&tmp.path().join("Coast")).unwrap().drafts[0].text,
+        "- 🌊 Harbour\n- Low tide\n"
     );
 }

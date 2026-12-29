@@ -1,3 +1,4 @@
+pub mod format;
 pub mod prose;
 mod storage;
 pub use storage::research::{Source, SourceDetails};

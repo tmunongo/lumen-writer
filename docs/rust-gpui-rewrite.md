@@ -26,13 +26,15 @@ In a book, select **Research** or press Option–Cmd–R on Mac (Ctrl–Alt–R 
 
 **Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination, full recovery and reordering sections remain open work.
 
-**Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads outlines and comments. The script shot inspector is still pending. Comment marks require an exact, unique match of the quotation and its context. Formatting commands operate on a selection within a single paragraph.
+**Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads outlines and comments. The script shot inspector is still pending. Comment marks require an exact, unique match of the quotation and its context.
+
+Use **Format** to apply Body, Heading, Subheading, Block Quotation or Bulleted List to the current line or selected lines. Select text for Bold or Italic (Cmd/Ctrl+B or Cmd/Ctrl+I). Return continues a list and exits an empty bullet. **Show Markdown** reveals the source.
 
 ### Checks before the next stage
 
 - `./scripts/check` on macOS reopens the Swift samples and compares exports with [the reference files](../fixtures/) before the existing checks. Keep the samples unchanged. Private book notes, takeaways, comments and unpublished blog prompts must stay out of public copy. Only the shooting copy includes images and cues.
 - `cargo test --workspace --locked` exercises the wizard, chapter creation, word goals, research, search, autosave, reopening, conflict recovery, blog Markdown output, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
-- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `dark.png`, `research-writing.png`, `research-chapter.png`, `source-form.png`, `chapter.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
+- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `format.png`, `unset-goals.png`, `dark.png`, `research-writing.png`, `research-chapter.png`, `source-form.png`, `chapter.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
 - [Desktop CI](../.github/workflows/desktop.yml) builds and tests the Rust workspace on macOS, Windows and Linux. Record the actual results and the hands-on Stage 1 trials before deciding to proceed. Keep the Mac replacement decision separate from the editor decision.
 
 ## Stage 0 · Capture what works today

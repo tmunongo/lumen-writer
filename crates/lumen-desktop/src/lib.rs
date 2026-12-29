@@ -17,6 +17,7 @@ use gpui::{
 };
 use lumen_core::{
     Comment, Kind, Project,
+    format::Format,
     prose::{Style, spans},
 };
 
@@ -156,7 +157,7 @@ impl Editor {
                 match style {
                     Style::Bold => highlight.font_weight = Some(FontWeight::BOLD),
                     Style::Italic => highlight.font_style = Some(FontStyle::Italic),
-                    Style::Source(_) | Style::Syntax => {
+                    Style::Source(_) | Style::Syntax | Style::Bullet | Style::Quote => {
                         // Keep punctuation visible if hiding it would split the selection.
                         if [selection.start, selection.end]
                             .iter()
@@ -169,6 +170,8 @@ impl Editor {
                             Style::Source(number) => {
                                 InlineToken::new("source", raw).with_label(format!("[{number}]"))
                             }
+                            Style::Bullet => InlineToken::new("block", raw).with_label("•"),
+                            Style::Quote => InlineToken::new("block", raw).with_label("│"),
                             _ => InlineToken::new("syntax", raw),
                         };
                         match content.with_token(range, token) {
@@ -265,30 +268,46 @@ impl Editor {
         self.refresh(cx);
     }
 
-    fn emphasis(&mut self, marker: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.field.read(cx);
         if self.project.as_ref().is_some_and(|p| !p.writable()) || field.is_composing() {
             return;
         }
-        let range = field.selected_range();
-        let text = field.value();
-        let body = &text[range.clone()];
-        if body.trim().is_empty() || body.contains(['\r', '\n']) {
+        let Some(edit) = format.edit(&field.value(), field.selected_range()) else {
+            self.field.update(cx, |field, cx| field.focus(window, cx));
             return;
+        };
+        self.apply_edit(edit, window, cx);
+    }
+
+    fn continue_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let field = self.field.read(cx);
+        let selection = field.selected_range();
+        if !selection.is_empty()
+            || field.is_composing()
+            || !field.focus_handle(cx).is_focused(window)
+            || self.project.as_ref().is_some_and(|p| !p.writable())
+        {
+            return false;
         }
-        let remove = text[..range.start].ends_with(marker) && text[range.end..].starts_with(marker);
+        let Some(edit) = lumen_core::format::bullet_return(&field.value(), selection.start) else {
+            return false;
+        };
+        self.apply_edit(edit, window, cx);
+        true
+    }
+
+    fn apply_edit(
+        &mut self,
+        edit: lumen_core::format::Edit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.field.update(cx, |field, cx| {
-            let start = if remove {
-                let start = range.start - marker.len();
-                field.set_selected_range(start..range.end + marker.len(), cx);
-                field.replace(body.to_owned(), window, cx);
-                start
-            } else {
-                field.replace(format!("{marker}{body}{marker}"), window, cx);
-                range.start + marker.len()
-            };
-            field.set_selected_range(start..start + body.len(), cx);
-            field.focus(window, cx)
+            field.set_selected_range(edit.range, cx);
+            field.replace(edit.replacement, window, cx);
+            field.set_selected_range(edit.selection, cx);
+            field.focus(window, cx);
         });
         self.edited(cx);
     }

@@ -58,7 +58,7 @@ fn main() {
                             },
                             lumen_core::Kind::Book,
                             "The harbour\nA change of wind\nLandfall",
-                            Some(1200),
+                            (name == "writing").then_some(1200),
                         )
                         .unwrap();
                         let sample = lumen_core::Project::open(
@@ -79,7 +79,9 @@ fn main() {
                             &book.source_marker(0).unwrap(),
                         );
                         book.save_draft(0, &text).unwrap();
-                        book.set_word_goal(Some(0), Some(180)).unwrap();
+                        if name == "writing" {
+                            book.set_word_goal(Some(0), Some(180)).unwrap();
+                        }
                         cx.new(|cx| Editor::new(Some(book), "", window, cx))
                     } else if name == "workspace" {
                         let book = lumen_core::Project::open(
@@ -117,11 +119,37 @@ fn main() {
             assert_ne!(paper, surface);
             assert_eq!(paper[3], 255);
             frame.save(path.join(format!("{name}.png"))).unwrap();
-            if matches!(name, "writing" | "chapter") {
+            if name == "writing" {
                 cx.update_window(handle, |_, w, cx| {
-                    if name == "chapter" {
+                    cx.set_reduce_motion(true);
+                    w.click("format", cx);
+                    w.render_frame(cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+                cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                    .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join("format.png"))
+                    .unwrap();
+                cx.update_window(handle, |_, w, cx| w.press("escape", cx))
+                    .unwrap();
+                cx.run_until_parked();
+            }
+            if matches!(name, "writing" | "chapter") {
+                if name == "chapter" {
+                    cx.update_window(handle, |_, w, cx| {
                         w.click("cancel-chapter", cx);
-                    }
+                        w.render_frame(cx);
+                    })
+                    .unwrap();
+                    cx.capture_screenshot(handle)
+                        .unwrap()
+                        .save(path.join("unset-goals.png"))
+                        .unwrap();
+                }
+                cx.update_window(handle, |_, w, cx| {
                     w.click("research", cx);
                     w.render_frame(cx);
                 })
