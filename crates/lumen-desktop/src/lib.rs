@@ -98,7 +98,7 @@ impl Editor {
         .detach();
         let mut view = Self {
             #[cfg(target_os = "macos")]
-            material: layout::sidebar_material(window, cx),
+            material: layout::window_material(window, cx),
             #[cfg(not(target_os = "macos"))]
             material: None,
             wizard: None,

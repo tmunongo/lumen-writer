@@ -27,12 +27,12 @@ Follow a chapter from its running manuscript title to the chapter heading and pr
 - At 1080 × 740 a writer can choose a project, give it a name and start a first draft in one window.
 - Keep Book, Blog Post and YouTube Script visible together. Give Create Project the strongest contrast and leave opening an existing folder within reach.
 - Use the two panes of the [IntelliJ wizard](https://www.jetbrains.com/help/idea/new-project-wizard.html). Each choice changes the outline prompts to match the writing task.
-- Keep navigation on a translucent sidebar and the writing column on solid paper. Use the [VS Code title bar](https://code.visualstudio.com/docs/getstarted/userinterface) as a reference for centering project search.
+- Let the translucent sidebar flow into the title bar above the solid writing surface. Use the [VS Code title bar](https://code.visualstudio.com/docs/getstarted/userinterface) as a reference for centering project search.
 - Use regular and semibold system text, Lumen's teal for selection, a bright glass edge and the bundled line icons. Keep the existing amber comment marks.
 - Update selection immediately without moving the form. Show creation errors inline, keep the entered values and put the caret in the first draft on success.
 
-### Sidebar material
+### Window material
 
-Follow the [native sidebar approach](https://github.com/sxhxliang/gpui-liquid-glass). GPUI 0.3 already supports embedding AppKit views beneath its Metal surface. Use one `NSGlassEffectView` on macOS 26+ and `NSVisualEffectView` on older macOS. GPUI draws the controls above the material and handles mouse input. The title bar and editor stay opaque. Other platforms and offscreen previews use a solid theme surface.
+Follow the [native sidebar approach](https://github.com/sxhxliang/gpui-liquid-glass). GPUI 0.3 already supports embedding AppKit views beneath its Metal surface. Use one `NSGlassEffectView` on macOS 26+ and `NSVisualEffectView` on older macOS. The material spans the window. GPUI draws the controls over it and handles mouse input. The opaque editor or wizard covers the material below the title bar and to the right of the sidebar. Round the inside corner where they meet. Other platforms and offscreen previews use a solid theme surface.
 
-For a live check, move the window between contrasting backgrounds. Only the sidebar should change. Resize it, click a project type, scroll a long outline and enter and exit Focus. Check light and dark appearances and Reduce Transparency. A headless render cannot verify desktop sampling.
+For a live check, move the window between contrasting backgrounds. The sidebar and title bar should respond together while the paper stays solid. Resize it, click a project type, scroll a long outline and enter and exit Focus. Check light and dark appearances and Reduce Transparency. A headless render cannot verify desktop sampling.

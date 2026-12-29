@@ -10,7 +10,7 @@ pub fn configure_theme(cx: &mut App) {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn sidebar_material(window: &mut Window, cx: &mut App) -> Option<NativeView> {
+pub(super) fn window_material(window: &mut Window, cx: &mut App) -> Option<NativeView> {
     use objc2::{MainThreadMarker, runtime::AnyClass};
     use objc2_app_kit::{
         NSGlassEffectView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectView,
@@ -20,7 +20,8 @@ pub(super) fn sidebar_material(window: &mut Window, cx: &mut App) -> Option<Nati
     let mtm = MainThreadMarker::new()?;
     let view = if AnyClass::get(c"NSGlassEffectView").is_some() {
         let glass = NSGlassEffectView::new(mtm);
-        glass.setCornerRadius(16.);
+        // The window clips the outer corners. The opaque paper defines the inside edge.
+        glass.setCornerRadius(0.);
         glass.into_super()
     } else {
         let frost = NSVisualEffectView::new(mtm);
@@ -43,13 +44,12 @@ fn accent(cx: &App) -> Hsla {
 
 fn rail() -> Div {
     div()
-        .occlude()
         .flex()
         .flex_col()
-        .w(px(248.))
+        .w(px(264.))
         .h_full()
         .flex_shrink_0()
-        .p_3()
+        .p_5()
         .gap_2()
 }
 
@@ -133,7 +133,8 @@ impl Editor {
     fn titlebar(&self, cx: &mut Context<Self>) -> TitleBar {
         let wizard = self.wizard.is_some();
         let mut bar = TitleBar::new()
-            .bg(cx.theme().background)
+            .bg(transparent_black())
+            .border_b_0()
             .h(px(46.))
             .on_close_window(cx.listener(|this, _, w, cx| {
                 if this.flush(cx) {
@@ -376,56 +377,32 @@ impl Editor {
                             .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
                     ),
             );
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .child(self.sidebar(sidebar, cx))
-            .child(
-                div().flex_1().min_w_0().bg(cx.theme().background).child(
-                    div()
-                        .id("form-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .child(
-                            div()
-                                .min_h_full()
-                                .flex()
-                                .flex_col()
-                                .justify_center()
-                                .items_center()
-                                .px_8()
-                                .py_6()
-                                .child(fields),
-                        ),
-                ),
-            )
+        div().flex().flex_1().min_h_0().child(sidebar).child(
+            self.paper(cx).child(
+                div()
+                    .id("form-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .min_h_full()
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .items_center()
+                            .px_8()
+                            .py_6()
+                            .child(fields),
+                    ),
+            ),
+        )
     }
 
-    fn sidebar(&self, content: Div, cx: &App) -> Div {
-        div()
-            .relative()
-            .overflow_hidden()
-            .p_2()
-            .h_full()
-            .bg(cx.theme().background)
-            // NativeView cuts through the Metal surface. Paint its controls afterwards.
-            .when_some(self.material.clone(), |v, material| {
-                v.child(div().absolute().inset(px(8.)).child(material))
-            })
-            .when(self.material.is_none(), |v| {
-                v.child(div().absolute().inset(px(8.)).bg(cx.theme().muted))
-            })
-            // Clip the outer edge of the border so only the rounded interior shows glass.
-            .child(
-                div()
-                    .absolute()
-                    .inset(px(-24.))
-                    .border(px(32.))
-                    .rounded(px(48.))
-                    .border_color(cx.theme().background),
-            )
-            .child(content)
+    fn paper(&self, cx: &App) -> Div {
+        div().flex_1().min_w_0().bg(cx.theme().background).when(
+            self.wizard.is_some() || (self.project.is_some() && !self.focus),
+            |v| v.rounded_tl(px(16.)),
+        )
     }
 
     fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
@@ -646,57 +623,54 @@ impl Editor {
         } else {
             "Search results"
         };
-        self.sidebar(
-            rail()
-                .child(heading)
-                .child(
-                    div()
-                        .pl_2()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_xs().text_color(accent(cx)).child(group))
-                        .when(project.kind == Kind::Book && project.writable(), |row| {
-                            row.child(
-                                Button::new("add-chapter")
-                                    .small()
-                                    .ghost()
-                                    .icon(Icon::new(Glyph::Plus))
-                                    .label("Chapter")
-                                    .accessibility_label("Add chapter")
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.open_form(SidebarAction::Chapter, w, cx)
-                                    })),
-                            )
-                        }),
-                )
-                .when_some(
-                    self.sidebar_form
-                        .as_ref()
-                        .filter(|f| matches!(f.action, SidebarAction::Chapter)),
-                    |rail, f| rail.child(self.form_view(f, cx)),
-                )
-                .child(list)
-                .map(|rail| match &self.sidebar_form {
-                    Some(f) if matches!(f.action, SidebarAction::Goal(_)) => {
-                        rail.child(self.form_view(f, cx))
-                    }
-                    Some(_) => rail,
-                    None if project.writable()
-                        || project.goal.words().is_some()
-                        || project.drafts[self.current].goal.words().is_some() =>
-                    {
-                        rail.child(self.goals(project, cx))
-                    }
-                    None => rail,
-                }),
-            cx,
-        )
+        rail()
+            .child(heading)
+            .child(
+                div()
+                    .pl_2()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_xs().text_color(accent(cx)).child(group))
+                    .when(project.kind == Kind::Book && project.writable(), |row| {
+                        row.child(
+                            Button::new("add-chapter")
+                                .small()
+                                .ghost()
+                                .icon(Icon::new(Glyph::Plus))
+                                .label("Chapter")
+                                .accessibility_label("Add chapter")
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.open_form(SidebarAction::Chapter, w, cx)
+                                })),
+                        )
+                    }),
+            )
+            .when_some(
+                self.sidebar_form
+                    .as_ref()
+                    .filter(|f| matches!(f.action, SidebarAction::Chapter)),
+                |rail, f| rail.child(self.form_view(f, cx)),
+            )
+            .child(list)
+            .map(|rail| match &self.sidebar_form {
+                Some(f) if matches!(f.action, SidebarAction::Goal(_)) => {
+                    rail.child(self.form_view(f, cx))
+                }
+                Some(_) => rail,
+                None if project.writable()
+                    || project.goal.words().is_some()
+                    || project.drafts[self.current].goal.words().is_some() =>
+                {
+                    rail.child(self.goals(project, cx))
+                }
+                None => rail,
+            })
     }
-}
-impl Render for Editor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+
+    fn foreground(&self, cx: &mut Context<Self>) -> Div {
         let view = div()
+            .occlude()
             .size_full()
             .flex()
             .flex_col()
@@ -833,12 +807,10 @@ impl Render for Editor {
                 )
             })
             .child(status);
-        let paper = div()
-            .flex_1()
-            .min_w_0()
+        let paper = self
+            .paper(cx)
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
             .when(!self.focus, |v| v.child(toolbar))
             .when_some(self.error.clone(), |v, error| {
                 v.child(
@@ -882,5 +854,19 @@ impl Render for Editor {
                 })
                 .child(paper),
         )
+    }
+}
+
+impl Render for Editor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // One material spans the title bar and sidebar. The GPUI foreground owns all input.
+        div()
+            .relative()
+            .size_full()
+            .bg(cx.theme().muted)
+            .when_some(self.material.clone(), |v, material| {
+                v.child(div().absolute().inset_0().child(material))
+            })
+            .child(self.foreground(cx))
     }
 }

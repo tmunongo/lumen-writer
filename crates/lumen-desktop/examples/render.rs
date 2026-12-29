@@ -92,10 +92,15 @@ fn main() {
             cx.run_until_parked();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
-            cx.capture_screenshot(handle)
-                .unwrap()
-                .save(path.join(format!("{name}.png")))
-                .unwrap();
+            let frame = cx.capture_screenshot(handle).unwrap();
+            // In headless mode the single theme surface must run uninterrupted around the paper.
+            let surface = frame.get_pixel(6, 12);
+            assert_eq!(surface, frame.get_pixel(frame.width() / 2, 3));
+            assert!((12..80).all(|y| frame.get_pixel(6, y) == surface));
+            let paper = frame.get_pixel(frame.width() - 20, frame.height() / 2);
+            assert_ne!(paper, surface);
+            assert_eq!(paper[3], 255);
+            frame.save(path.join(format!("{name}.png"))).unwrap();
         }
     }
     assert!(
