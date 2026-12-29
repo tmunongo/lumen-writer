@@ -32,11 +32,14 @@ Use **Format** to apply Body, Heading, Subheading, Block Quotation or Bulleted L
 
 **Preview** saves pending edits and opens a reading view. In books, switch between **Manuscript** and the current **Chapter**. Citations become numbered footnotes. Posts include drafted sections with published headings. Script previews show the spoken text. **Done** or Escape restores the editing selection. The reader leaves external images unloaded.
 
+In **Preview → Export**, copy Markdown or save the displayed book, chapter or post as Markdown or a paginated reading PDF. PDF export uses a locally installed Chrome, Edge or Chromium in a temporary profile. Choose a new filename. Exports leave existing files untouched. For scripts, copy narration, save it as plain text or save a standalone HTML shooting copy that includes shot notes, silent beats and embedded reference images.
+
 ### Checks before the next stage
 
 - `./scripts/check` on macOS reopens the Swift samples and compares exports with [the reference files](../fixtures/) before the existing checks. Keep the samples unchanged. Private book notes, takeaways, comments and unpublished blog prompts must stay out of public copy. Only the shooting copy includes images and cues.
-- `cargo test --workspace --locked` exercises the wizard, chapter creation, word goals, research, search, autosave, reopening, conflict recovery, blog Markdown output, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
-- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `format.png`, `preview-workspace.png`, `preview-chapter.png`, `unset-goals.png`, `dark.png`, `research-writing.png`, `research-chapter.png`, `source-form.png`, `chapter.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
+- `cargo test --workspace --locked` exercises the wizard, chapter creation, word goals, research, search, autosave, reopening, conflict recovery, preview, exports, GPUI input, presentation changes and read-only navigation. Run `cargo test --locked long_chapter -- --nocapture` for the insertion timing. It excludes drawing and cannot establish end-to-end typing latency.
+- `cargo test --locked -p lumen-core paginated_pdf -- --ignored` prints a multi-page fixture using an installed browser.
+- `LUMEN_SCREENSHOTS="$PWD/build/desktop" cargo run --locked -p lumen-desktop --example render` uses Metal on macOS or WGPU on Linux. Check `wizard.png`, `compact.png`, `writing.png`, `format.png`, `preview-workspace.png`, `preview-chapter.png`, `export.png`, `unset-goals.png`, `dark.png`, `research-writing.png`, `research-chapter.png`, `source-form.png`, `chapter.png`, `workspace.png`, `prose.png` and `markdown.png`. Verify the actual glass backdrop separately in a live window.
 - [Desktop CI](../.github/workflows/desktop.yml) builds and tests the Rust workspace on macOS, Windows and Linux. Record the actual results and the hands-on Stage 1 trials before deciding to proceed. Keep the Mac replacement decision separate from the editor decision.
 
 ## Stage 0 · Capture what works today

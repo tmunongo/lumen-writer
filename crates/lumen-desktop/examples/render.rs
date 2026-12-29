@@ -134,6 +134,20 @@ fn main() {
                     .unwrap()
                     .save(path.join(format!("preview-{name}.png")))
                     .unwrap();
+                if name == "workspace" {
+                    cx.update_window(handle, |_, w, cx| w.click("export", cx))
+                        .unwrap();
+                    cx.run_until_parked();
+                    cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                        .unwrap();
+                    cx.capture_screenshot(handle)
+                        .unwrap()
+                        .save(path.join("export.png"))
+                        .unwrap();
+                    cx.update_window(handle, |_, w, cx| w.press("escape", cx))
+                        .unwrap();
+                    cx.run_until_parked();
+                }
                 cx.update_window(handle, |_, w, cx| w.click("done-preview", cx))
                     .unwrap();
                 cx.run_until_parked();

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+base64 = "0.23"
 markdown = "1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

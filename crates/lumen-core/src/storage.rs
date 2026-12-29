@@ -213,6 +213,7 @@ impl Project {
         create_file(&path, b"")?;
         replace_manifest(&self.root, &original, &book)?;
         self.drafts.push(super::Draft {
+            visuals: Vec::new(),
             chapter_id,
             id: sheet,
             file,

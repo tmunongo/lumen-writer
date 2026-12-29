@@ -617,3 +617,75 @@ fn preview_includes_current_edits_and_preserves_the_selection(cx: &mut TestAppCo
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn export_menu_copies_and_saves_the_preview(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let book =
+        Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Book")).unwrap();
+    let (handle, _) = editor(cx, Some(book), "");
+    let expected = include_str!("../../../fixtures/Book.md");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("preview", cx);
+        w.click("export", cx);
+        w.click(0usize, cx);
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some(expected)
+        );
+    })
+    .unwrap();
+    for cancel in [true, false] {
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.click("export", cx);
+            w.click(1usize, cx);
+        })
+        .unwrap();
+        cx.simulate_new_path_selection(|_| (!cancel).then(|| tmp.path().join("Book")));
+        cx.run_until_parked();
+        assert_eq!(tmp.path().join("Book.md").exists(), !cancel);
+    }
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("Book.md")).unwrap(),
+        expected
+    );
+}
+
+#[gpui_kit::test]
+fn script_export_separates_narration_and_shooting_copy(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let script =
+        Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Script"))
+            .unwrap();
+    let (handle, _) = editor(cx, Some(script), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("preview", cx);
+    })
+    .unwrap();
+    for (item, file, expected) in [
+        (
+            1usize,
+            "narration.txt",
+            include_str!("../../../fixtures/Script.txt"),
+        ),
+        (
+            2,
+            "shooting.html",
+            include_str!("../../../fixtures/Script.html"),
+        ),
+    ] {
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.click("export", cx);
+            w.click(item, cx);
+        })
+        .unwrap();
+        let path = tmp.path().join(file);
+        cx.simulate_new_path_selection(|_| Some(path.clone()));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
+    }
+}

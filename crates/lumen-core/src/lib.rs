@@ -1,3 +1,4 @@
+pub mod export;
 pub mod format;
 pub mod prose;
 mod publication;
@@ -56,8 +57,33 @@ struct Sheet {
 
 #[derive(Deserialize)]
 struct Visual {
+    #[serde(default)]
+    name: String,
     id: Uuid,
     format: String,
+}
+
+impl Visual {
+    fn path(&self, root: &Path) -> io::Result<std::path::PathBuf> {
+        if !matches!(self.format.as_str(), "jpeg" | "png") {
+            return Err(invalid("Unsupported reference image format"));
+        }
+        let folder = root.join("Visuals");
+        let path = folder.join(format!(
+            "{}.{}",
+            self.id.to_string().to_uppercase(),
+            self.format
+        ));
+        if !folder.symlink_metadata().is_ok_and(|m| m.is_dir())
+            || !path.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            return Err(invalid(format!(
+                "Missing or invalid reference image: {}",
+                path.display()
+            )));
+        }
+        Ok(path)
+    }
 }
 
 #[derive(Deserialize)]
@@ -106,6 +132,7 @@ impl Goal {
 }
 
 pub struct Draft {
+    visuals: Vec<Visual>,
     pub chapter_id: Uuid,
     pub goal: Goal,
     pub words: usize,
@@ -206,21 +233,13 @@ impl Project {
                         item.title, item.file
                     ))
                 })?;
-                for visual in item.visuals.unwrap_or_default() {
-                    if !matches!(visual.format.as_str(), "jpeg" | "png") {
-                        return Err(invalid("Unsupported reference image format"));
-                    }
-                    let name = format!(
-                        "Visuals/{}.{}",
-                        visual.id.to_string().to_uppercase(),
-                        visual.format
-                    );
-                    if !root.join(&name).is_file() {
-                        return Err(invalid(format!("Missing {name}")));
-                    }
+                let visuals = item.visuals.unwrap_or_default();
+                for visual in &visuals {
+                    visual.path(&root)?;
                 }
                 let text = read(&path)?;
                 drafts.push(Draft {
+                    visuals,
                     chapter_id: chapter.id,
                     goal: item.writing_goal,
                     words: text.split_whitespace().count(),
