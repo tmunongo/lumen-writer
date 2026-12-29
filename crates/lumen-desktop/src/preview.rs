@@ -1,3 +1,4 @@
+mod compile;
 use super::*;
 use gpui::{
     base::text::TextView,
@@ -16,6 +17,7 @@ enum Export {
 }
 
 pub(super) struct Preview {
+    panel: Option<compile::Panel>,
     saving: bool,
     status: Option<String>,
     pub(super) text: SharedString,
@@ -28,7 +30,25 @@ impl Editor {
         if self.field.read(cx).is_composing() || !self.flush(cx) {
             return;
         }
+        if let Some(preview) = &mut self.preview {
+            preview.chapter = chapter;
+            preview.focus.focus(w, cx);
+            self.configure(cx, |_| {});
+            return;
+        }
+        let mut panel = None;
         let text = match &self.project {
+            Some(p) if p.kind == Kind::Book => {
+                match compile::Panel::new(p, w, cx) {
+                    Ok(state) => panel = Some(state),
+                    Err(e) => {
+                        self.error = Some(format!("Cannot read compile settings. {e}"));
+                        cx.notify();
+                        return;
+                    }
+                }
+                "".into()
+            }
             Some(p) => match p.publication(chapter.then_some(self.current)) {
                 Ok(text) => text.into(),
                 Err(e) => {
@@ -52,12 +72,14 @@ impl Editor {
         let focus = cx.focus_handle();
         focus.focus(w, cx);
         self.preview = Some(Preview {
+            panel,
             saving: false,
             status: None,
             text,
             chapter,
             focus,
         });
+        self.configure(cx, |_| {});
         cx.notify();
     }
 
@@ -79,9 +101,25 @@ impl Editor {
         bar = bar.child(
             div()
                 .flex_1()
+                .flex()
+                .items_center()
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .child("Preview"),
+                .when_some(preview.panel.as_ref(), |v, panel| {
+                    v.child(
+                        Button::new("compile")
+                            .ghost()
+                            .small()
+                            .label("Compile")
+                            .selected(panel.visible)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let panel = this.preview.as_mut().unwrap().panel.as_mut().unwrap();
+                                panel.visible = !panel.visible;
+                                cx.notify();
+                            })),
+                    )
+                })
+                .when(preview.panel.is_none(), |v| v.child("Preview")),
         );
         if self.project.as_ref().is_some_and(|p| p.kind == Kind::Book) {
             for (chapter, label) in [(false, "Manuscript"), (true, "Chapter")] {
@@ -91,7 +129,18 @@ impl Editor {
                         .ghost()
                         .disabled(preview.saving)
                         .selected(preview.chapter == chapter)
-                        .label(label)
+                        .label(
+                            if !chapter
+                                && preview
+                                    .panel
+                                    .as_ref()
+                                    .is_some_and(|p| !p.settings.excluded.is_empty())
+                            {
+                                "Selection"
+                            } else {
+                                label
+                            },
+                        )
                         .on_click(
                             cx.listener(move |this, _, w, cx| this.open_preview(chapter, w, cx)),
                         ),
@@ -112,9 +161,24 @@ impl Editor {
             )
     }
 
-    pub(super) fn preview_page(&self, preview: &Preview, cx: &App) -> Div {
-        self.paper(cx)
-            .track_focus(&preview.focus)
+    pub(super) fn preview_page(&self, preview: &Preview, cx: &mut Context<Self>) -> Div {
+        let panel = preview.panel.as_ref();
+        let visible = panel.filter(|p| p.visible);
+        let error = panel.and_then(|p| p.error.clone());
+        let (font, size, height) = panel.map_or(("Georgia", 18., 30.), |p| {
+            let size = p.settings.points as f32 * 1.5;
+            (
+                p.settings.typeface.name(),
+                size,
+                size * p.settings.spacing.factor(),
+            )
+        });
+        let paper = self
+            .paper(cx)
+            .when(visible.is_some(), |v| v.rounded_tl(px(16.)))
+            .when_some(error.clone(), |v, e| {
+                v.child(div().text_color(cx.theme().danger).text_sm().child(e))
+            })
             .min_h_0()
             .flex()
             .flex_col()
@@ -130,10 +194,10 @@ impl Editor {
                     .w_full()
                     .flex_1()
                     .min_h_0()
-                    .font_family("Georgia")
-                    .text_size(px(18.))
-                    .line_height(px(30.))
-                    .when(preview.text.trim().is_empty(), |v| {
+                    .font_family(font)
+                    .text_size(px(size))
+                    .line_height(px(height))
+                    .when(error.is_none() && preview.text.trim().is_empty(), |v| {
                         v.child("Start writing to see your preview.")
                     })
                     .when(!preview.text.trim().is_empty(), |v| {
@@ -159,7 +223,16 @@ impl Editor {
                             .size_full(),
                         )
                     }),
-            )
+            );
+        div()
+            .track_focus(&preview.focus)
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .when_some(visible, |v, panel| {
+                v.child(self.compile_panel(preview, panel, cx))
+            })
+            .child(paper)
     }
 }
 
@@ -173,7 +246,7 @@ impl Editor {
         Button::new("export")
             .small()
             .ghost()
-            .disabled(preview.saving)
+            .disabled(preview.saving || preview.panel.as_ref().is_some_and(|p| p.error.is_some()))
             .label("Export")
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
@@ -187,7 +260,7 @@ impl Editor {
                     [
                         (Export::Copy, "Copy Markdown"),
                         (Export::Text, "Save Markdown…"),
-                        (Export::Pdf, "Save Reading PDF…"),
+                        (Export::Pdf, "Save PDF…"),
                     ]
                 };
                 for (action, label) in choices {
@@ -204,6 +277,14 @@ impl Editor {
         let Some(preview) = self.preview.as_mut().filter(|p| !p.saving) else {
             return;
         };
+        if preview.panel.as_ref().is_some_and(|p| p.error.is_some()) {
+            return;
+        }
+        let layout = preview.panel.as_ref().map(|p| {
+            let mut settings = p.settings.clone();
+            settings.title_page &= !preview.chapter;
+            (settings, p.page_starts.clone())
+        });
         let text = preview.text.clone();
         let project = self.project.as_ref();
         let script = project.is_some_and(|p| p.kind == Kind::YoutubeScript);
@@ -277,7 +358,12 @@ impl Editor {
                     .spawn(async move {
                         let pdf;
                         let bytes = if matches!(action, Export::Pdf) {
-                            pdf = lumen_core::export::reading_pdf(&content)?;
+                            pdf = match layout {
+                                Some((settings, starts)) => {
+                                    lumen_core::export::formatted_pdf(&content, &settings, &starts)?
+                                }
+                                None => lumen_core::export::reading_pdf(&content)?,
+                            };
                             &pdf[..]
                         } else {
                             content.as_bytes()

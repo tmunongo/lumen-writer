@@ -1,5 +1,4 @@
-use super::{Kind, Project, Source, invalid, io, prose::SOURCE};
-use uuid::Uuid;
+use super::{Kind, Project, io, prose::SOURCE};
 
 pub(crate) fn spoken(text: &str) -> String {
     SOURCE
@@ -28,65 +27,7 @@ impl Project {
                 .collect::<Vec<_>>()
                 .join("\n\n"));
         }
-        let mut blocks = Vec::new();
-        let selected = match chapter {
-            Some(index) => Some(
-                self.drafts
-                    .get(index)
-                    .ok_or_else(|| invalid("No such chapter"))?
-                    .chapter_id,
-            ),
-            None => {
-                blocks.push(format!("# {}", self.title));
-                None
-            }
-        };
-        let mut cited: Vec<&Source> = Vec::new();
-        let heading = if selected.is_some() { "#" } else { "##" };
-        for drafts in self.drafts.chunk_by(|a, b| a.chapter_id == b.chapter_id) {
-            let first = &drafts[0];
-            if selected.is_some_and(|id| id != first.chapter_id) {
-                continue;
-            }
-            blocks.push(format!("{heading} {}", first.chapter));
-            for draft in drafts {
-                if drafts.len() > 1 {
-                    blocks.push(format!("{heading}# {}", draft.title));
-                }
-                let mut body = String::new();
-                let mut start = 0;
-                for marker in SOURCE.captures_iter(&draft.text) {
-                    let full = marker.get(0).unwrap();
-                    let source = Uuid::parse_str(&marker[2])
-                        .ok()
-                        .and_then(|id| self.sources.iter().find(|s| s.id == id))
-                        .ok_or_else(|| {
-                            invalid(format!(
-                                "Missing source in “{}”. Restore it or remove the citation.",
-                                draft.chapter
-                            ))
-                        })?;
-                    let number = cited
-                        .iter()
-                        .position(|s| s.id == source.id)
-                        .map(|i| i + 1)
-                        .unwrap_or_else(|| {
-                            cited.push(source);
-                            cited.len()
-                        });
-                    body.push_str(&draft.text[start..full.start()]);
-                    body.push_str(&format!("[^lumen-{number}]"));
-                    start = full.end();
-                }
-                body.push_str(&draft.text[start..]);
-                blocks.push(body);
-            }
-        }
-        for (i, source) in cited.iter().enumerate() {
-            let credit = source.attribution().replace(['\r', '\n'], " ");
-            blocks.push(format!("[^lumen-{}]: {credit}", i + 1));
-        }
-        Ok(blocks.join("\n\n") + "\n")
+        Ok(self.compile(&Default::default(), chapter)?.markdown)
     }
 }
 

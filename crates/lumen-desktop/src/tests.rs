@@ -689,3 +689,59 @@ fn script_export_separates_narration_and_shooting_copy(cx: &mut TestAppContext) 
         assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
     }
 }
+
+#[gpui_kit::test]
+fn compile_options_follow_the_saved_book_without_editing_sheets(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut book = Project::create(
+        tmp.path(),
+        "Coast",
+        super::Kind::Book,
+        "First\nSecond",
+        None,
+    )
+    .unwrap();
+    book.save_draft(0, "Private draft").unwrap();
+    book.save_draft(1, "Ready for review.").unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("preview", cx);
+        w.click("Preset", cx);
+        w.click(1usize, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("compile-author", cx);
+        w.input("A. Bell", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.click("Table of contents", cx);
+        w.click("Contents", cx);
+        w.click(("include-chapter", 0usize), cx);
+        let text = view.read(cx).preview.as_ref().unwrap().text.clone();
+
+        assert!(
+            text.contains("By A. Bell")
+                && text.contains("## Contents")
+                && text.contains("Ready for review.")
+        );
+        assert!(!text.contains("Private draft"));
+        w.click(("include-chapter", 1usize), cx);
+        assert!(view.read(cx).preview.as_ref().unwrap().text.is_empty());
+        w.click(("include-chapter", 1usize), cx);
+        w.click("save-compile", cx);
+        w.click("done-preview", cx);
+        w.click("preview", cx);
+        assert_eq!(view.read(cx).preview.as_ref().unwrap().text, text);
+    })
+    .unwrap();
+    let p = Project::open(&tmp.path().join("Coast")).unwrap();
+    assert_eq!(p.drafts[0].text, "Private draft");
+    let s = p.compile_settings().unwrap();
+    assert!(s.letter && s.title_page && s.indent && s.chapter_breaks);
+}

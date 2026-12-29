@@ -148,6 +148,45 @@ fn main() {
                         .unwrap();
                     cx.run_until_parked();
                 }
+                if name == "workspace" {
+                    for label in ["Preset", "Chapters"] {
+                        cx.update_window(handle, |_, w, cx| {
+                            w.click(label, cx);
+                            w.click(1usize, cx);
+                        })
+                        .unwrap();
+                        cx.run_until_parked();
+                    }
+                    cx.update_window(handle, |_, w, cx| {
+                        w.click("compile-author", cx);
+                        w.input("A. Writer", cx);
+                    })
+                    .unwrap();
+                    cx.run_until_parked();
+                    cx.update_window(handle, |_, w, cx| {
+                        w.click("Table of contents", cx);
+                        w.render_frame(cx);
+                    })
+                    .unwrap();
+                    cx.advance_clock(std::time::Duration::from_millis(400));
+                    cx.run_until_parked();
+                    cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                        .unwrap();
+                    cx.capture_screenshot(handle)
+                        .unwrap()
+                        .save(path.join("compile.png"))
+                        .unwrap();
+                    cx.update_window(handle, |_, w, cx| {
+                        w.click("Contents", cx);
+                        w.click(("include-chapter", 0usize), cx);
+                        w.render_frame(cx);
+                    })
+                    .unwrap();
+                    cx.capture_screenshot(handle)
+                        .unwrap()
+                        .save(path.join("selection.png"))
+                        .unwrap();
+                }
                 cx.update_window(handle, |_, w, cx| w.click("done-preview", cx))
                     .unwrap();
                 cx.run_until_parked();

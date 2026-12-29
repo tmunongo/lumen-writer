@@ -304,6 +304,43 @@ impl Project {
     }
 }
 
+impl Project {
+    pub fn compile_settings(&self) -> io::Result<crate::compile::Settings> {
+        let path = self.root.join("Compile.json");
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Err(e),
+            Ok(m) if !m.is_file() => Err(invalid("Invalid Compile.json file.")),
+            _ => {
+                let settings: crate::compile::Settings = json(&read(&path)?, "Compile.json")?;
+                if !matches!(settings.points, 10 | 11 | 12 | 14 | 16 | 18) {
+                    return Err(invalid("Unsupported type size in Compile.json."));
+                }
+                Ok(settings)
+            }
+        }
+    }
+
+    pub fn save_compile_settings(
+        &self,
+        expected: &crate::compile::Settings,
+        next: &crate::compile::Settings,
+    ) -> io::Result<()> {
+        let _guard = self.lock()?;
+        self.current_manifest()?;
+        if self.compile_settings()? != *expected {
+            return Err(invalid(
+                "Compile settings changed on disk. Reopen Preview before saving.",
+            ));
+        }
+        let mut pending = NamedTempFile::new_in(&self.root)?;
+        serde_json::to_writer_pretty(&mut pending, next)?;
+        pending.as_file().sync_all()?;
+        pending.persist(self.root.join("Compile.json"))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

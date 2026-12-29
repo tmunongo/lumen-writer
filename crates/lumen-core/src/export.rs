@@ -1,4 +1,5 @@
 use super::{Kind, Project, invalid, publication::spoken};
+use crate::compile::Settings;
 use base64::prelude::*;
 use std::{
     fs,
@@ -107,26 +108,73 @@ fn browser() -> Option<PathBuf> {
     paths.into_iter().find(|p| p.is_file())
 }
 
-fn reading_page(markdown: &str) -> io::Result<String> {
-    let body = markdown::to_html_with_options(markdown, &markdown::Options::gfm())
+fn reading_page(markdown: &str, settings: &Settings, starts: &[usize]) -> io::Result<String> {
+    // Keep footnotes in one Markdown document. Only generated headings can force a new page.
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let mut marked = String::new();
+    let mut start = 0;
+    for &offset in starts {
+        marked.push_str(
+            markdown
+                .get(start..offset)
+                .ok_or_else(|| invalid("Invalid page boundary."))?,
+        );
+        marked.push_str(&token);
+        marked.push_str("\n\n");
+        start = offset;
+    }
+    marked.push_str(&markdown[start..]);
+    let html = markdown::to_html_with_options(&marked, &markdown::Options::gfm())
         .map_err(|e| invalid(e.to_string()))?;
+    let body = html.replace(&format!("<p>{token}</p>"), "<div class=\"new-page\"></div>");
+    if body.contains(&token) {
+        return Err(invalid(
+            "Check for an unclosed code block before a chapter break.",
+        ));
+    }
+    let paper = if settings.letter { "Letter" } else { "A4" };
+    let numbers = if settings.page_numbers {
+        "counter(page)"
+    } else {
+        "none"
+    };
+    let cover = if settings.title_page {
+        "@page :first { @bottom-center { content:none } } body > h1:first-child { padding-top:30%; text-align:center } body > h1:first-child + p { text-align:center; text-indent:0 }"
+    } else {
+        ""
+    };
+    let paragraphs = if settings.indent {
+        "body > p { margin:0; text-indent:0.5in }"
+    } else {
+        ""
+    };
+    let font = settings.typeface.name();
+    let points = settings.points;
+    let spacing = settings.spacing.factor();
     Ok(format!(
         r#"<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>
-@page {{ size:A4; margin:24mm; @bottom-center {{ content:counter(page); font:10pt sans-serif }} }}
-body {{ font:12pt/1.55 Georgia,serif; overflow-wrap:anywhere }}
-h1,h2,h3 {{ break-after:avoid }} p {{ orphans:3; widows:3 }}
+@page {{ size:{paper}; margin:1in; @bottom-center {{ content:{numbers}; font:10pt sans-serif }} }}
+body {{ margin:0; font:{points}pt/{spacing} "{font}",serif; overflow-wrap:anywhere }}
+h1,h2,h3 {{ break-after:avoid; line-height:1.25 }} p {{ orphans:3; widows:3 }}
+.new-page {{ break-after:page }} hr {{ border:0; text-align:center }} hr:after {{ content:"* * *" }}
 a {{ color:inherit }} pre {{ white-space:pre-wrap }} img {{ display:none }}
+{paragraphs}
+{cover}
 </style>{body}"#
     ))
 }
 
 pub fn reading_pdf(markdown: &str) -> io::Result<Vec<u8>> {
+    formatted_pdf(markdown, &Settings::default(), &[])
+}
+
+pub fn formatted_pdf(markdown: &str, settings: &Settings, starts: &[usize]) -> io::Result<Vec<u8>> {
     let browser = browser().ok_or_else(|| invalid("Reading PDF requires Chrome, Edge or Chromium. Markdown export is available without a browser."))?;
     let temp = tempfile::tempdir()?;
     let input = temp.path().join("reading.html");
-    fs::write(&input, reading_page(markdown)?)?;
+    fs::write(&input, reading_page(markdown, settings, starts)?)?;
     let url = url::Url::from_file_path(&input).map_err(|_| invalid("Invalid temporary path."))?;
     let pdf = temp.path().join("reading.pdf");
     // Isolate the print job from the writer's browser profile and extensions.
@@ -194,8 +242,12 @@ mod tests {
 
     #[test]
     fn reading_page_escapes_raw_html_and_keeps_footnotes() {
-        let page =
-            reading_page("# Tide\n\n<script>alert(1)</script>\n\nBook[^1]\n\n[^1]: Bell").unwrap();
+        let page = reading_page(
+            "# Tide\n\n<script>alert(1)</script>\n\nBook[^1]\n\n[^1]: Bell",
+            &Settings::default(),
+            &[],
+        )
+        .unwrap();
         assert!(!page.contains("<script>"));
         assert!(page.contains("Bell") && page.contains("footnotes"));
     }
@@ -203,6 +255,25 @@ mod tests {
     #[test]
     #[ignore = "requires an installed Chromium browser and access to launch it"]
     fn paginated_pdf() {
+        let project =
+            Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Book"))
+                .unwrap();
+        let mut settings = Settings::default();
+        settings.preset(crate::compile::Style::Submission);
+        settings.contents = true;
+        settings.author = "A. Writer".into();
+        settings.headings = crate::compile::Headings::Numbered;
+        let output = project.compile(&settings, None).unwrap();
+        let pdf = formatted_pdf(&output.markdown, &settings, &output.page_starts).unwrap();
+        if let Some(path) = std::env::var_os("LUMEN_SCREENSHOTS") {
+            fs::write(Path::new(&path).join("submission.pdf"), &pdf).unwrap();
+        }
+        assert_eq!(
+            String::from_utf8_lossy(&pdf)
+                .matches("/Type /Page\n")
+                .count(),
+            4
+        );
         let pdf = reading_pdf(&include_str!("../../../fixtures/Book.md").repeat(12)).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(
