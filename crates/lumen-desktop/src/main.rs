@@ -5,6 +5,7 @@ use std::{env, io, path::Path};
 
 fn main() -> io::Result<()> {
     let arg = env::args_os().nth(1);
+    let welcome = arg.is_none();
     let long = arg.as_deref() == Some(std::ffi::OsStr::new("--long"));
     let project = if long {
         None
@@ -17,13 +18,22 @@ fn main() -> io::Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui::init(cx);
-            let bounds = Bounds::centered(None, size(px(1000.), px(740.)), cx);
+            lumen_desktop::enable_glass(cx);
+            let bounds = Bounds::centered(None, size(px(1080.), px(740.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
+                window_min_size: Some(size(px(800.), px(590.))),
+                window_background: WindowBackgroundAppearance::Blurred,
+                window_decorations: Some(WindowDecorations::Client),
+                ..component::TitleBar::window_options()
             };
             gpui::open_window(options, cx, move |window, cx| {
-                window.set_window_title(if project.is_some() {
+                if welcome {
+                    return cx.new(|cx| Editor::welcome(window, cx));
+                }
+                window.set_window_title(if project.as_ref().is_some_and(Project::writable) {
+                    "Lumen"
+                } else if project.is_some() {
                     "Lumen · Read only"
                 } else {
                     "Lumen · Unsaved practice draft"

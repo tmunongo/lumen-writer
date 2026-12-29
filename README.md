@@ -2,7 +2,7 @@
 
 Lumen is a native, local-first writing app for blog posts, YouTube scripts and books. Choose a project type in **File → New Project**. Existing manuscripts open as books. Requires macOS 15 or later.
 
-The [Rust and GPUI experiment](docs/rust-gpui-rewrite.md#try-the-prototype) runs alongside this app. It opens saved projects read-only. Practice edits disappear when you quit.
+The [Rust and GPUI experiment](docs/rust-gpui-rewrite.md#try-the-prototype) runs alongside this app. Run `cargo run --locked -p lumen-desktop` to create a local test project. Projects created in the wizard support editing and autosave. Swift projects open read-only.
 
 ![Lumen showing a chapter, a numbered source note and its research margin](docs/workspace.png)
 

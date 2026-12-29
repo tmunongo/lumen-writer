@@ -15,6 +15,7 @@ fn main() {
         platform::current_headless_renderer,
     );
     cx.update(gpui::init);
+    cx.update(lumen_desktop::enable_glass);
     let handle = cx
         .open_window(size(px(1000.), px(740.)), |window, cx| {
             let editor = cx.new(|cx| Editor::new(None, SAMPLE, window, cx));
@@ -38,6 +39,54 @@ fn main() {
         std::fs::create_dir_all(path).unwrap();
         plain.save(path.join("prose.png")).unwrap();
         markup.save(path.join("markdown.png")).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        for (name, width, height) in [
+            ("wizard", 1080., 740.),
+            ("compact", 800., 590.),
+            ("workspace", 1080., 740.),
+            ("writing", 1080., 740.),
+        ] {
+            let handle = cx
+                .open_window(size(px(width), px(height)), |window, cx| {
+                    let editor = if name == "writing" {
+                        let mut book = lumen_core::Project::create(
+                            tmp.path(),
+                            "The Crossing",
+                            lumen_core::Kind::Book,
+                            "The harbour\nA change of wind\nLandfall",
+                        )
+                        .unwrap();
+                        book.save_draft(0, SAMPLE).unwrap();
+                        cx.new(|cx| Editor::new(Some(book), "", window, cx))
+                    } else if name == "workspace" {
+                        let book = lumen_core::Project::open(
+                            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Book"),
+                        )
+                        .unwrap();
+                        cx.new(|cx| Editor::new(Some(book), "", window, cx))
+                    } else {
+                        cx.new(|cx| Editor::welcome(window, cx))
+                    };
+                    cx.new(|cx| base::Root::new(editor, window, cx))
+                })
+                .unwrap()
+                .into();
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                if name == "compact" {
+                    window.click("script", cx);
+                }
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            cx.capture_screenshot(handle)
+                .unwrap()
+                .save(path.join(format!("{name}.png")))
+                .unwrap();
+        }
     }
     assert!(
         amber > 100,

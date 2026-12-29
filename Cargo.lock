@@ -4190,9 +4190,11 @@ dependencies = [
 name = "lumen-desktop"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "gpui-kit",
  "lumen-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

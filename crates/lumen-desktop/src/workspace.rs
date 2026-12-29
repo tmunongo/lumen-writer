@@ -1,0 +1,310 @@
+use super::*;
+use gpui::component::input::InputState;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub(super) struct Wizard {
+    pub kind: Kind,
+    pub name: Entity<InputState>,
+    pub parent: Entity<InputState>,
+    pub outline: Entity<TextareaState>,
+}
+
+impl Editor {
+    pub fn welcome(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self::new(None, SAMPLE, window, cx);
+        editor.new_project(window, cx);
+        editor
+    }
+
+    pub(super) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.wizard.is_some() || !self.flush(cx) {
+            return;
+        }
+        let location = self
+            .project
+            .as_ref()
+            .and_then(|p| p.root().parent())
+            .map(Path::to_owned)
+            .or_else(|| dirs::document_dir().filter(|p| p.is_dir()))
+            .or_else(dirs::home_dir)
+            .unwrap_or_default();
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
+        name.update(cx, |input, cx| input.focus(window, cx));
+        self.wizard = Some(Wizard {
+            kind: Kind::Book,
+            name,
+            parent: cx.new(|cx| {
+                InputState::new(window, cx).default_value(location.display().to_string())
+            }),
+            outline: cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(4)
+                    .placeholder("One chapter per line")
+            }),
+        });
+        self.error = None;
+        window.set_window_title("Lumen · New Project");
+        cx.notify();
+    }
+
+    pub(super) fn select_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = &mut self.wizard {
+            form.kind = kind;
+            form.outline.update(cx, |input, cx| {
+                input.set_placeholder(
+                    match kind {
+                        Kind::Book => "One chapter per line",
+                        Kind::BlogPost => "One point per line",
+                        Kind::YoutubeScript => "One beat per line",
+                    },
+                    window,
+                    cx,
+                )
+            });
+            self.error = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.wizard = None;
+        self.error = None;
+        window.set_window_title(&self.window_title());
+        self.field.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    fn window_title(&self) -> String {
+        self.project.as_ref().map_or_else(
+            || "Lumen · Unsaved practice draft".into(),
+            |p| {
+                format!(
+                    "{} · Lumen{}",
+                    p.title,
+                    if p.writable() { "" } else { " · Read only" }
+                )
+            },
+        )
+    }
+
+    pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.wizard else { return };
+        let parent = form.parent.read(cx).value();
+        let result = Project::create(
+            Path::new(parent.as_ref()),
+            &form.name.read(cx).value(),
+            form.kind,
+            &form.outline.read(cx).value(),
+        );
+        self.load(result, window, cx);
+    }
+
+    pub(super) fn load(
+        &mut self,
+        result: std::io::Result<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(mut project) => {
+                if !self.flush(cx) {
+                    return;
+                }
+                self.comments = std::mem::take(&mut project.comments);
+                self.project = Some(project);
+                self.wizard = None;
+                self.markup = false;
+                self.focus = false;
+                self.error = None;
+                window.set_window_title(&self.window_title());
+                self.show_draft(0, true, window, cx);
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn choose_folder(
+        &mut self,
+        location: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.flush(cx) {
+            return;
+        }
+        let choice = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(
+                if location {
+                    "Choose Location"
+                } else {
+                    "Open Project"
+                }
+                .into(),
+            ),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = choice.await;
+            let _ = this.update_in(cx, |this, w, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.first() {
+                        this.folder_selected(path.to_owned(), location, w, cx);
+                    }
+                }
+                Ok(Ok(None)) => {}
+                _ => {
+                    this.error = Some("Could not open the folder picker.".into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn folder_selected(
+        &mut self,
+        path: PathBuf,
+        location: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if location {
+            if let Some(form) = &self.wizard {
+                if let Some(value) = path.to_str() {
+                    form.parent.update(cx, |input, cx| {
+                        input.set_value(value.to_owned(), window, cx)
+                    });
+                    self.error = None;
+                } else {
+                    self.error = Some("Choose a folder with a Unicode path.".into());
+                }
+                cx.notify();
+            }
+        } else if self.flush(cx) {
+            self.load(Project::open(&path), window, cx);
+        }
+    }
+
+    pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
+        if self.field.read(cx).is_composing()
+            || !self.project.as_ref().is_some_and(Project::writable)
+        {
+            return;
+        }
+        self.dirty = true;
+        self.save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            let _ = this.update(cx, |view, cx| view.flush(cx));
+        }));
+    }
+
+    pub(super) fn flush(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(project) = self.project.as_mut().filter(|p| p.writable()) else {
+            return true;
+        };
+        let field = self.field.read(cx);
+        if field.is_composing() {
+            return false;
+        }
+        let text = field.value();
+        if !self.dirty && text.as_ref() == project.drafts[self.current].text {
+            return true;
+        }
+        self.dirty = true;
+        match project.save_draft(self.current, &text) {
+            Ok(Some(path)) => {
+                self.dirty = false;
+                self.error = Some(format!(
+                    "The draft changed on disk. Your version is in {}. Reopen the project to continue.",
+                    path.display()
+                ));
+                cx.notify();
+                return false;
+            }
+            Ok(None) => {
+                self.dirty = false;
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+        cx.notify();
+        !self.dirty
+    }
+
+    pub(super) fn results(&self, cx: &App) -> Vec<usize> {
+        let query = self.query.read(cx).value().trim().to_lowercase();
+        let Some(project) = &self.project else {
+            return Vec::new();
+        };
+        if query.is_empty() {
+            return (0..project.drafts.len()).collect();
+        }
+        let current = self.field.read(cx).value();
+        project
+            .drafts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, draft)| {
+                let body = if index == self.current {
+                    current.as_ref()
+                } else {
+                    draft.text.as_str()
+                };
+                (draft.chapter.to_lowercase().contains(&query)
+                    || draft.title.to_lowercase().contains(&query)
+                    || body.to_lowercase().contains(&query))
+                .then_some(index)
+            })
+            .collect()
+    }
+
+    pub(super) fn keys(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
+        let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
+        match (cmd, key.key.as_str()) {
+            (true, "q") => {
+                if self.flush(cx) {
+                    cx.quit()
+                }
+            }
+            (true, "o") => self.choose_folder(false, w, cx),
+            (true, "n") => self.new_project(w, cx),
+            (false, "escape") if self.wizard.is_some() => self.cancel(w, cx),
+            (true, "enter") if self.wizard.is_some() => self.create(w, cx),
+            _ if self.wizard.is_some() => return,
+            (true, "p") if self.project.is_some() => {
+                self.focus = false;
+                cx.notify();
+                self.query.update(cx, |q, cx| {
+                    q.focus(w, cx);
+                    q.select_all(w, cx);
+                });
+            }
+            (false, "escape") if searching => {
+                self.query.update(cx, |q, cx| q.set_value("", w, cx));
+                self.field.update(cx, |input, cx| input.focus(w, cx));
+            }
+            (true, "s") => {
+                self.flush(cx);
+            }
+            (true, "f") if key.modifiers.shift => self.toggle_focus(w, cx),
+            (true, "b") if !searching => self.emphasis("**", w, cx),
+            (true, "i") if !searching => self.emphasis("_", w, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+        w.prevent_default();
+    }
+}

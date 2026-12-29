@@ -21,3 +21,12 @@ An independent oil-ui review scored the light, dark and Focus layouts 8/10. The 
 ## Read-through
 
 Follow a chapter from its running manuscript title to the chapter heading and prose. Use a serif reading face and the system typeface for controls. Amber marks identify private revision notes. Each mark has a native margin button that opens its note without breaking the reading column. The sources pane groups citations and unused research by chapter. An independent oil-ui visual review scored the reader 8/10 before the final heading and margin refinements.
+
+## Desktop project flow
+
+- At 1080 × 740 a writer can choose a project, give it a name and start a first draft in one window.
+- Keep Book, Blog Post and YouTube Script visible together. Give Create Project the strongest contrast and leave opening an existing folder within reach.
+- Use the two panes of the [IntelliJ wizard](https://www.jetbrains.com/help/idea/new-project-wizard.html). Each choice changes the outline prompts to match the writing task.
+- Keep navigation on a translucent sidebar and the writing column on solid paper. Use the [VS Code title bar](https://code.visualstudio.com/docs/getstarted/userinterface) as a reference for centering project search.
+- Use regular and semibold system text, Lumen's teal for selection, a bright glass edge and the bundled line icons. Keep the existing amber comment marks.
+- Update selection immediately without moving the form. Show creation errors inline, keep the entered values and put the caret in the first draft on success.

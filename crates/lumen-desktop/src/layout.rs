@@ -1,0 +1,663 @@
+use super::*;
+use gpui::{
+    assets::IconName as Glyph,
+    component::{Disableable, Icon, Theme, TitleBar, input::Input},
+};
+use workspace::Wizard;
+
+pub fn enable_glass(cx: &mut App) {
+    // GPUI Kit paints an opaque root by default. Only the sidebar exposes the window blur.
+    let theme = Theme::global_mut(cx);
+    theme.tokens.background.background = transparent_black().into();
+    theme.ring = rgb(0x218780).into();
+}
+
+fn accent(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        rgb(0x7edbd1)
+    } else {
+        rgb(0x086861)
+    }
+    .into()
+}
+
+fn rail(cx: &App) -> Div {
+    let (top, bottom, edge) = if cx.theme().is_dark() {
+        (0x294247b0, 0x18282c99, 0xffffff24)
+    } else {
+        (0xf0fafcac, 0xb9dcd3a0, 0xffffffce)
+    };
+    div()
+        .flex()
+        .flex_col()
+        .w(px(248.))
+        .h_full()
+        .flex_shrink_0()
+        .p_3()
+        .gap_2()
+        .border_1()
+        .border_color(rgba(edge))
+        .rounded_2xl()
+        .bg(linear_gradient(
+            155.,
+            linear_color_stop(rgba(top), 0.),
+            linear_color_stop(rgba(bottom), 1.),
+        ))
+}
+
+fn choice(
+    id: impl Into<ElementId>,
+    icon: Glyph,
+    label: String,
+    selected: bool,
+    cx: &App,
+) -> Button {
+    let dark = cx.theme().is_dark();
+    Button::new(id)
+        .ghost()
+        .w_full()
+        .h(px(44.))
+        .rounded_lg()
+        .accessibility_label(label.clone())
+        .when(selected, |b| {
+            b.bg(rgba(if dark { 0xffffff24 } else { 0xffffffe0 }))
+                .shadow_sm()
+        })
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap_3()
+                .child(Icon::new(icon).with_size(px(18.)).text_color(accent(cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+                        .child(label),
+                )
+                .when(selected, |d| {
+                    d.child(Icon::new(Glyph::Check).small().text_color(accent(cx)))
+                }),
+        )
+}
+
+fn section(text: &'static str) -> Div {
+    div().text_sm().font_weight(FontWeight::MEDIUM).child(text)
+}
+
+fn brand() -> Div {
+    use std::sync::{Arc, LazyLock};
+    static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../../docs/lumen-icon.png").to_vec(),
+        ))
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .pt_2()
+        .pb_5()
+        .child(img(LOGO.clone()).size(px(38.)))
+        .child(
+            div()
+                .font_family("Georgia")
+                .text_size(px(25.))
+                .child("Lumen"),
+        )
+}
+
+fn kind_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Book => "Book",
+        Kind::BlogPost => "Blog Post",
+        Kind::YoutubeScript => "YouTube Script",
+    }
+}
+
+impl Editor {
+    fn titlebar(&self, cx: &mut Context<Self>) -> TitleBar {
+        let wizard = self.wizard.is_some();
+        let mut bar = TitleBar::new()
+            .bg(cx.theme().background)
+            .h(px(46.))
+            .on_close_window(cx.listener(|this, _, w, cx| {
+                if this.flush(cx) {
+                    w.remove_window()
+                }
+            }));
+        if wizard {
+            return bar
+                .child(
+                    div()
+                        .flex_1()
+                        .text_center()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("New Project"),
+                )
+                .child(self.open_button(cx));
+        }
+        if self.focus {
+            return bar.child(div().flex_1()).child(
+                Button::new("focus")
+                    .small()
+                    .ghost()
+                    .label("Exit Focus")
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
+            );
+        }
+        bar = bar.child(
+            Button::new("new")
+                .ghost()
+                .small()
+                .icon(Icon::new(Glyph::Plus))
+                .label("New Project")
+                .on_click(cx.listener(|this, _, w, cx| this.new_project(w, cx))),
+        );
+        if self.project.is_some() {
+            bar = bar.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_center()
+                    .px_4()
+                    .child(
+                        div().w_full().max_w(px(390.)).child(
+                            Input::new(&self.query)
+                                .id("search")
+                                .aria_label("Search project")
+                                .small()
+                                .cleanable(true)
+                                .prefix(Icon::new(Glyph::Search).small())
+                                .rounded_lg(),
+                        ),
+                    ),
+            )
+        } else {
+            bar = bar.child(
+                div()
+                    .flex_1()
+                    .text_center()
+                    .text_sm()
+                    .child("Practice draft"),
+            )
+        }
+        bar.child(self.open_button(cx))
+    }
+
+    fn open_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("open")
+            .small()
+            .ghost()
+            .icon(Icon::new(Glyph::FolderOpen))
+            .label("Open Project")
+            .on_click(cx.listener(|this, _, w, cx| this.choose_folder(false, w, cx)))
+    }
+
+    fn wizard_view(&self, form: &Wizard, cx: &mut Context<Self>) -> Div {
+        let mut sidebar = rail(cx).child(brand()).child(
+            div()
+                .px_2()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(accent(cx))
+                .child("PROJECT TYPE"),
+        );
+        for (id, kind, icon) in [
+            ("book", Kind::Book, Glyph::BookOpen),
+            ("post", Kind::BlogPost, Glyph::FileText),
+            ("script", Kind::YoutubeScript, Glyph::Play),
+        ] {
+            sidebar = sidebar.child(
+                choice(id, icon, kind_label(kind).into(), kind == form.kind, cx)
+                    .on_click(cx.listener(move |this, _, w, cx| this.select_kind(kind, w, cx))),
+            );
+        }
+        let (hint, outline) = match form.kind {
+            Kind::Book => (
+                "Organize a manuscript into chapters and sheets.",
+                "Chapters",
+            ),
+            Kind::BlogPost => (
+                "Draft each point separately, then bring the post together.",
+                "Outline points",
+            ),
+            Kind::YoutubeScript => (
+                "Write the narration for each beat in playback order.",
+                "Script beats",
+            ),
+        };
+        let muted = cx.theme().muted_foreground;
+        let fields = div()
+            .flex()
+            .flex_col()
+            .max_w(px(540.))
+            .w_full()
+            .gap_5()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(28.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(kind_label(form.kind)),
+                    )
+                    .child(div().text_sm().text_color(muted).child(hint)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section("Project name"))
+                    .child(
+                        Input::new(&form.name)
+                            .id("name")
+                            .aria_label("Project name")
+                            .h(px(38.)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section("Location"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    Input::new(&form.parent)
+                                        .id("location")
+                                        .aria_label("Location")
+                                        .h(px(38.)),
+                                ),
+                            )
+                            .child(Button::new("browse").label("Browse…").on_click(
+                                cx.listener(|this, _, w, cx| this.choose_folder(true, w, cx)),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("Lumen will create a new folder here with your project name."),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(section(outline))
+                            .child(div().text_xs().text_color(muted).child("Optional")),
+                    )
+                    .child(
+                        Textarea::new(&form.outline)
+                            .aria_label(outline)
+                            .h(px(104.))
+                            .w_full(),
+                    ),
+            )
+            .when_some(self.error.clone(), |view, msg| {
+                view.child(div().text_color(cx.theme().danger).text_sm().child(msg))
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_3()
+                    .pt_2()
+                    .child(
+                        Button::new("cancel")
+                            .ghost()
+                            .label(if self.project.is_some() {
+                                "Cancel"
+                            } else {
+                                "Try an unsaved sample"
+                            })
+                            .on_click(cx.listener(|this, _, w, cx| this.cancel(w, cx))),
+                    )
+                    .child(
+                        Button::new("create")
+                            .primary()
+                            .bg(rgb(0x086861))
+                            .text_color(white())
+                            .label("Create Project")
+                            .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
+                    ),
+            );
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(self.sidebar(sidebar, cx))
+            .child(
+                div().flex_1().min_w_0().bg(cx.theme().background).child(
+                    div()
+                        .id("form-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .min_h_full()
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .items_center()
+                                .px_8()
+                                .py_6()
+                                .child(fields),
+                        ),
+                ),
+            )
+    }
+
+    fn sidebar(&self, content: Div, cx: &App) -> Div {
+        div()
+            .relative()
+            .overflow_hidden()
+            .p_2()
+            .h_full()
+            .bg(cx.theme().background.opacity(0.40))
+            // Clip the outer edge of the border so only the rounded interior shows glass.
+            .child(
+                div()
+                    .absolute()
+                    .inset(px(-24.))
+                    .border(px(32.))
+                    .rounded(px(48.))
+                    .border_color(cx.theme().background),
+            )
+            .child(content)
+    }
+
+    fn project_rail(&self, project: &Project, cx: &mut Context<Self>) -> Div {
+        let results = self.results(cx);
+        let mut list = div()
+            .id("draft-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        if results.is_empty() {
+            list = list.child(div().px_2().text_sm().child("No matches"));
+        }
+        for index in results {
+            let draft = &project.drafts[index];
+            let label = if project.kind == Kind::Book && draft.title == "Opening" {
+                draft.chapter.clone()
+            } else {
+                draft.title.clone()
+            };
+            let label = if label.is_empty() {
+                format!("Draft {}", index + 1)
+            } else {
+                label
+            };
+            list = list.child(
+                choice(
+                    ("draft", index),
+                    Glyph::FileText,
+                    label,
+                    index == self.current,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, w, cx| this.navigate(index, w, cx))),
+            );
+        }
+        let kind = match project.kind {
+            Kind::Book => "Manuscript",
+            Kind::BlogPost => "Outline",
+            Kind::YoutubeScript => "Beats",
+        };
+        let heading = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .pb_4()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(accent(cx))
+                    .child(kind_label(project.kind)),
+            )
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+                    .child(project.title.clone()),
+            );
+        let heading = heading.when(!project.writable(), |d| {
+            d.child(
+                div()
+                    .text_xs()
+                    .mt_2()
+                    .child("Read only. Create a new project to write in this build."),
+            )
+        });
+        let group = if self.query.read(cx).value().trim().is_empty() {
+            kind
+        } else {
+            "Search results"
+        };
+        self.sidebar(
+            rail(cx)
+                .child(heading)
+                .child(div().px_2().text_xs().text_color(accent(cx)).child(group))
+                .child(list),
+            cx,
+        )
+    }
+}
+impl Render for Editor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_color(cx.theme().foreground)
+            .capture_key_down(cx.listener(Self::keys))
+            .child(self.titlebar(cx));
+        if let Some(form) = &self.wizard {
+            return view.child(self.wizard_view(form, cx));
+        }
+        let readonly = self.project.as_ref().is_some_and(|p| !p.writable());
+        let field = Textarea::new(&self.field)
+            .appearance(false)
+            .bordered(false)
+            .readonly(readonly)
+            .aria_label("Manuscript text")
+            .w_full()
+            .h(relative(1.))
+            .text_size(px(18.))
+            .line_height(px(30.))
+            .token(|ctx, _, cx| {
+                let mut element = div().h(ctx.line_height());
+                if ctx.token().id().as_ref() == "source" {
+                    element = element
+                        .text_sm()
+                        .text_color(cx.theme().link)
+                        .child(ctx.token().label().clone());
+                } else {
+                    element = element.w(px(0.));
+                }
+                element
+            });
+        let muted = cx.theme().muted_foreground;
+        let toolbar = div()
+            .flex()
+            .items_center()
+            .h(px(44.))
+            .px_4()
+            .gap_1()
+            .when_some(self.project.as_ref(), |bar, p| {
+                let d = &p.drafts[self.current];
+                let title = if p.kind == Kind::Book {
+                    if d.title == "Opening" {
+                        d.chapter.clone()
+                    } else {
+                        format!("{} / {}", d.chapter, d.title)
+                    }
+                } else {
+                    d.title.clone()
+                };
+                bar.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(title),
+                )
+            })
+            .when(!readonly, |bar| {
+                bar.child(
+                    Button::new("bold")
+                        .ghost()
+                        .small()
+                        .label("Bold")
+                        .on_click(cx.listener(|this, _, w, cx| this.emphasis("**", w, cx))),
+                )
+                .child(
+                    Button::new("italic")
+                        .ghost()
+                        .small()
+                        .label("Italic")
+                        .on_click(cx.listener(|this, _, w, cx| this.emphasis("_", w, cx))),
+                )
+            })
+            .when(self.project.is_none(), |bar| bar.child(div().flex_1()))
+            .child(
+                Button::new("markup")
+                    .ghost()
+                    .small()
+                    .label(if self.markup {
+                        "Show Prose"
+                    } else {
+                        "Show Markdown"
+                    })
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_markup(w, cx))),
+            )
+            .child(
+                Button::new("focus")
+                    .small()
+                    .ghost()
+                    .label("Focus")
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
+            );
+        let status = match &self.project {
+            None => "Practice draft · Changes are not saved",
+            Some(_) if readonly => "Read only",
+            Some(_) if self.dirty => "Unsaved changes",
+            _ => "Saved locally",
+        };
+        let footer = div()
+            .flex()
+            .h(px(48.))
+            .px_5()
+            .gap_2()
+            .items_center()
+            .text_sm()
+            .text_color(muted)
+            .child(format!("{} words", self.words))
+            .child(div().flex_1())
+            .when_some(self.project.as_ref(), |bar, p| {
+                bar.child(
+                    Button::new("prev")
+                        .ghost()
+                        .small()
+                        .icon(Icon::new(Glyph::ChevronLeft))
+                        .accessibility_label("Previous draft")
+                        .disabled(self.current == 0)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.navigate(this.current.saturating_sub(1), w, cx)
+                        })),
+                )
+                .child(format!("{} / {}", self.current + 1, p.drafts.len()))
+                .child(
+                    Button::new("next")
+                        .ghost()
+                        .small()
+                        .icon(Icon::new(Glyph::ChevronRight))
+                        .accessibility_label("Next draft")
+                        .disabled(self.current + 1 == p.drafts.len())
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.navigate(this.current + 1, w, cx)),
+                        ),
+                )
+            })
+            .child(status);
+        let paper = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .when(!self.focus, |v| v.child(toolbar))
+            .when_some(self.error.clone(), |v, error| {
+                v.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .px_5()
+                        .py_2()
+                        .gap_2()
+                        .text_sm()
+                        .child(div().flex_1().text_color(cx.theme().danger).child(error))
+                        .when(self.dirty, |bar| {
+                            bar.child(Button::new("retry").label("Retry Save").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.flush(cx);
+                                }),
+                            ))
+                        }),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .justify_center()
+                    .px_8()
+                    .pt_6()
+                    .child(div().max_w(px(680.)).size_full().child(field)),
+            )
+            .when(!self.focus, |v| v.child(footer));
+        view.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .when(!self.focus, |v| {
+                    v.when_some(self.project.as_ref(), |v, p| {
+                        v.child(self.project_rail(p, cx))
+                    })
+                })
+                .child(paper),
+        )
+    }
+}

@@ -98,7 +98,7 @@ fn composition_replaces_marked_text_once(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn projects_are_read_only_and_browsable(cx: &mut TestAppContext) {
+fn swift_projects_are_read_only_and_browsable(cx: &mut TestAppContext) {
     let post =
         Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Post")).unwrap();
     let (handle, view) = editor(cx, Some(post), "");
@@ -169,6 +169,166 @@ fn paste_and_format_a_wrapped_selection(cx: &mut TestAppContext) {
         );
         window.click("italic", cx);
         assert_eq!(field.read(cx).value().as_ref(), body);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn launch_wizard_creates_each_kind_and_focuses_the_first_draft(cx: &mut TestAppContext) {
+    use lumen_core::Kind;
+    let tmp = tempfile::tempdir().unwrap();
+    cx.update(gpui::init);
+    cx.update(super::enable_glass);
+    let handle = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| Editor::welcome(window, cx));
+        view.update(cx, |v, cx| {
+            v.folder_selected(tmp.path().into(), true, window, cx)
+        });
+        base::Root::new(view, window, cx)
+    });
+    for (id, kind) in [
+        ("book", Kind::Book),
+        ("post", Kind::BlogPost),
+        ("script", Kind::YoutubeScript),
+    ] {
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.render_frame(cx);
+            if kind != Kind::Book {
+                w.click("new", cx);
+            }
+            w.input(id, cx);
+            w.click(id, cx);
+            w.click("create", cx);
+            w.input("First line", cx);
+            w.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-s"
+                } else {
+                    "ctrl-s"
+                },
+                cx,
+            );
+        })
+        .unwrap();
+        let p = Project::open(&tmp.path().join(id)).unwrap();
+        assert_eq!(p.kind, kind);
+        assert_eq!(p.drafts.len(), 1);
+        assert_eq!(p.drafts[0].text, "First line");
+    }
+}
+
+#[gpui_kit::test]
+fn wizard_creates_searches_saves_and_reopens(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (handle, view) = editor(cx, None, SAMPLE);
+    let path = tmp.path().join("Coast");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("new", cx);
+        window.click("script", cx);
+        window.click("create", cx);
+        assert!(view.read(cx).error.is_some());
+        view.update(cx, |v, cx| {
+            v.folder_selected(tmp.path().to_owned(), true, window, cx)
+        });
+        window.click("name", cx);
+        window.input("Coast", cx);
+        let outline = view.read(cx).wizard.as_ref().unwrap().outline.clone();
+        outline.update(cx, |input, cx| {
+            input.set_value("Opening\nLow tide", window, cx)
+        });
+        window.click("create", cx);
+        assert!(view.read(cx).wizard.is_none(), "{:?}", view.read(cx).error);
+        assert_eq!(
+            view.read(cx).project.as_ref().unwrap().kind,
+            lumen_core::Kind::YoutubeScript
+        );
+        window.input("The sea 🌊", cx);
+        window.press(
+            if cfg!(target_os = "macos") {
+                "cmd-p"
+            } else {
+                "ctrl-p"
+            },
+            cx,
+        );
+        window.input("tide", cx);
+        assert_eq!(view.read(cx).results(cx), vec![1]);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert_eq!(view.read(cx).current, 1);
+        assert_eq!(Project::open(&path).unwrap().drafts[0].text, "The sea 🌊");
+        window.input("Water at dawn", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert_eq!(
+        Project::open(&path).unwrap().drafts[1].text,
+        "Water at dawn"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("new", cx);
+        window.click("name", cx);
+        window.input("Coast", cx);
+        window.click("create", cx);
+        assert!(
+            view.read(cx)
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("already exists")
+        );
+        window.click("cancel", cx);
+        assert_eq!(view.read(cx).current, 1);
+        view.update(cx, |v, cx| v.folder_selected(path, false, window, cx));
+        window.render_frame(cx);
+        window.click("search", cx);
+        window.input("dawn", cx);
+        assert_eq!(view.read(cx).results(cx), vec![1]);
+        window.click(("draft", 1usize), cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).selected_value().as_ref(),
+            "dawn"
+        );
+        assert_eq!(
+            view.read(cx).field.read(cx).value().as_ref(),
+            "Water at dawn"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn conflicting_edit_can_be_reopened_without_overwriting_the_other_writer(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut other = Project::create(tmp.path(), "Coast", super::Kind::Book, "").unwrap();
+    let (handle, view) = editor(cx, Some(Project::open(other.root()).unwrap()), "");
+    other.save_draft(0, "On disk").unwrap();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("Local edit", cx);
+        w.click("new", cx);
+        assert!(view.read(cx).wizard.is_none());
+        assert!(
+            view.read(cx)
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("Recovered draft")
+        );
+        assert!(!view.read(cx).project.as_ref().unwrap().writable());
+        view.update(cx, |v, cx| {
+            v.folder_selected(other.root().into(), false, w, cx)
+        });
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "On disk");
+        assert!(view.read(cx).project.as_ref().unwrap().writable());
     })
     .unwrap();
 }

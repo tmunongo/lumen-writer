@@ -1,16 +1,21 @@
 extern crate gpui_kit as gpui;
 
+mod layout;
+mod workspace;
 use gpui::{
     component::{
-        ActiveTheme, Disableable, Sizable,
+        ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
-        input::{InlineToken, InputContent, InputEvent, TextDecoration, Textarea, TextareaState},
+        input::{
+            InlineToken, InputContent, InputEvent, InputState, TextDecoration, Textarea,
+            TextareaState,
+        },
     },
     prelude::*,
     *,
 };
 use lumen_core::{
-    Comment, Project,
+    Comment, Kind, Project,
     prose::{Style, spans},
 };
 
@@ -26,6 +31,11 @@ pub struct Editor {
     markup: bool,
     focus: bool,
     words: usize,
+    wizard: Option<workspace::Wizard>,
+    query: Entity<InputState>,
+    error: Option<String>,
+    save_task: Option<Task<()>>,
+    dirty: bool,
 }
 
 impl Editor {
@@ -48,16 +58,47 @@ impl Editor {
             .map_or(sample, |p| p.drafts[0].text.as_str());
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
+                .placeholder("Start writing…")
                 .soft_wrap(true)
                 .default_value(text.to_owned())
         });
         cx.subscribe(&field, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.refresh(cx);
+                this.edited(cx);
             }
         })
         .detach();
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search project"));
+        cx.subscribe_in(&query, window, |this, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && let Some(index) = this.results(cx).first()
+            {
+                this.navigate(*index, w, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        let handle = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            handle.update(cx, |this, cx| this.flush(cx)).unwrap_or(true)
+        });
+        cx.observe_window_activation(window, |this, w, cx| {
+            if !w.is_window_active() {
+                this.flush(cx);
+            }
+        })
+        .detach();
+        cx.on_app_quit(|this, cx| {
+            this.flush(cx);
+            async {}
+        })
+        .detach();
         let mut view = Self {
+            wizard: None,
+            query,
+            error: None,
+            save_task: None,
+            dirty: false,
             project,
             current: 0,
             comments,
@@ -164,12 +205,32 @@ impl Editor {
     }
 
     fn navigate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.flush(cx) {
+            return;
+        }
+        self.show_draft(index, index != self.current, window, cx);
+    }
+
+    fn show_draft(
+        &mut self,
+        index: usize,
+        reset: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = self.query.read(cx).value();
+        self.query.update(cx, |q, cx| q.set_value("", window, cx));
         let Some(draft) = self.project.as_ref().and_then(|p| p.drafts.get(index)) else {
             return;
         };
         self.current = index;
         self.field.update(cx, |input, cx| {
-            input.set_value(draft.text.clone(), window, cx);
+            if reset {
+                input.set_value(draft.text.clone(), window, cx);
+            }
+            if let Some(range) = lumen_core::prose::find(&draft.text, query.trim()) {
+                input.set_selected_range(range, cx);
+            }
             input.focus(window, cx)
         });
         self.refresh(cx);
@@ -177,7 +238,7 @@ impl Editor {
 
     fn emphasis(&mut self, marker: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.field.read(cx);
-        if self.project.is_some() || field.is_composing() {
+        if self.project.as_ref().is_some_and(|p| !p.writable()) || field.is_composing() {
             return;
         }
         let range = field.selected_range();
@@ -200,167 +261,10 @@ impl Editor {
             field.set_selected_range(start..start + body.len(), cx);
             field.focus(window, cx)
         });
-        self.refresh(cx);
-    }
-}
-
-impl Render for Editor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let readonly = self.project.is_some();
-        let muted = cx.theme().muted_foreground;
-        let title = self
-            .project
-            .as_ref()
-            .map_or("The Working Coast", |p| p.title.as_str())
-            .to_owned();
-        let focus = Button::new("focus")
-            .small()
-            .ghost()
-            .label(if self.focus { "Exit Focus" } else { "Focus" })
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_focus(window, cx)));
-        let header = div()
-            .flex()
-            .items_center()
-            .h(px(58.))
-            .px_5()
-            .gap_2()
-            .when(!self.focus, |bar| {
-                bar.child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .when(!readonly, |bar| {
-                    bar.child(
-                        Button::new("bold")
-                            .ghost()
-                            .small()
-                            .label("Bold")
-                            .on_click(cx.listener(|this, _, w, cx| this.emphasis("**", w, cx))),
-                    )
-                    .child(
-                        Button::new("italic")
-                            .ghost()
-                            .small()
-                            .label("Italic")
-                            .on_click(cx.listener(|this, _, w, cx| this.emphasis("_", w, cx))),
-                    )
-                })
-                .child(
-                    Button::new("markup")
-                        .ghost()
-                        .small()
-                        .label(if self.markup {
-                            "Show Prose"
-                        } else {
-                            "Show Markdown"
-                        })
-                        .on_click(cx.listener(|this, _, w, cx| this.toggle_markup(w, cx))),
-                )
-            })
-            .justify_end()
-            .child(focus);
-        let field = Textarea::new(&self.field)
-            .appearance(false)
-            .bordered(false)
-            .readonly(readonly)
-            .aria_label("Manuscript text")
-            .w_full()
-            .h(relative(1.))
-            .text_size(px(18.))
-            .line_height(px(30.))
-            .token(|ctx, _, cx| {
-                let mut element = div().h(ctx.line_height());
-                if ctx.token().id().as_ref() == "source" {
-                    element = element
-                        .text_sm()
-                        .text_color(cx.theme().link)
-                        .child(ctx.token().label().clone());
-                } else {
-                    element = element.w(px(0.));
-                }
-                element
-            });
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
-                let key = &event.keystroke;
-                if key.modifiers.secondary(cx) && !key.modifiers.alt {
-                    match (key.key.as_str(), key.modifiers.shift) {
-                        ("b", false) => this.emphasis("**", w, cx),
-                        ("i", false) => this.emphasis("_", w, cx),
-                        ("f", true) => this.toggle_focus(w, cx),
-                        ("q", false) => cx.quit(),
-                        _ => return,
-                    }
-                    cx.stop_propagation();
-                }
-            }))
-            .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .justify_center()
-                    .px_8()
-                    .pt_6()
-                    .child(div().max_w(px(680.)).size_full().child(field)),
-            )
-            .when(!self.focus, |view| {
-                view.child(
-                    div()
-                        .flex()
-                        .h(px(56.))
-                        .px_5()
-                        .gap_3()
-                        .items_center()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(format!("{} words", self.words))
-                        .child(div().flex_1())
-                        .when_some(self.project.as_ref(), |bar, p| {
-                            let draft = &p.drafts[self.current];
-                            bar.child("Read only")
-                                .child(
-                                    Button::new("prev")
-                                        .small()
-                                        .ghost()
-                                        .label("Previous")
-                                        .disabled(self.current == 0)
-                                        .on_click(cx.listener(|this, _, w, cx| {
-                                            this.navigate(this.current.saturating_sub(1), w, cx)
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .child(format!("{} · {}", draft.chapter, draft.title)),
-                                )
-                                .child(
-                                    Button::new("next")
-                                        .small()
-                                        .ghost()
-                                        .label("Next")
-                                        .disabled(self.current + 1 == p.drafts.len())
-                                        .on_click(cx.listener(|this, _, w, cx| {
-                                            this.navigate(this.current + 1, w, cx)
-                                        })),
-                                )
-                        })
-                        .when(!readonly, |bar| {
-                            bar.child("Practice draft · Changes are not saved")
-                        }),
-                )
-            })
+        self.edited(cx);
     }
 }
 
 #[cfg(test)]
 mod tests;
+pub use layout::enable_glass;

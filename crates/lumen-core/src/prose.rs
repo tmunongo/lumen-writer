@@ -9,6 +9,18 @@ pub enum Style {
     Source(String),
 }
 
+pub fn find(text: &str, query: &str) -> Option<Range<usize>> {
+    if query.is_empty() {
+        return None;
+    }
+    regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+        .ok()?
+        .find(text)
+        .map(|m| m.range())
+}
+
 // All spans address the original UTF-8 Markdown, including hidden punctuation.
 pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
     static HEAD: LazyLock<Regex> =

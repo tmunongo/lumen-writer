@@ -1,4 +1,5 @@
 pub mod prose;
+mod storage;
 
 use serde::Deserialize;
 use std::{
@@ -8,7 +9,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     #[default]
@@ -93,6 +94,8 @@ pub struct Draft {
 }
 
 pub struct Project {
+    root: std::path::PathBuf,
+    writable: bool,
     pub id: Uuid,
     pub title: String,
     pub kind: Kind,
@@ -124,6 +127,7 @@ fn json<T: serde::de::DeserializeOwned>(text: &str, name: &str) -> io::Result<T>
 
 impl Project {
     pub fn open(root: &Path) -> io::Result<Self> {
+        let root = root.canonicalize()?;
         let manifest: Manifest = json(&read(&root.join("Manuscript.json"))?, "Manuscript.json")?;
         let kind = manifest.project_kind.unwrap_or_default();
         let valid = match kind {
@@ -201,7 +205,10 @@ impl Project {
         }
         let outline = optional(&root.join("Outline.json"))?;
         let comments = optional(&root.join("Revision Notes.json"))?;
+        let writable = storage::is_desktop_project(&root, manifest.id);
         Ok(Self {
+            root,
+            writable,
             id: manifest.id,
             title: manifest.title,
             kind,
