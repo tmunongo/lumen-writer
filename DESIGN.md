@@ -30,3 +30,9 @@ Follow a chapter from its running manuscript title to the chapter heading and pr
 - Keep navigation on a translucent sidebar and the writing column on solid paper. Use the [VS Code title bar](https://code.visualstudio.com/docs/getstarted/userinterface) as a reference for centering project search.
 - Use regular and semibold system text, Lumen's teal for selection, a bright glass edge and the bundled line icons. Keep the existing amber comment marks.
 - Update selection immediately without moving the form. Show creation errors inline, keep the entered values and put the caret in the first draft on success.
+
+### Sidebar material
+
+Follow the [native sidebar approach](https://github.com/sxhxliang/gpui-liquid-glass). GPUI 0.3 already supports embedding AppKit views beneath its Metal surface. Use one `NSGlassEffectView` on macOS 26+ and `NSVisualEffectView` on older macOS. GPUI draws the controls above the material and handles mouse input. The title bar and editor stay opaque. Other platforms and offscreen previews use a solid theme surface.
+
+For a live check, move the window between contrasting backgrounds. Only the sidebar should change. Resize it, click a project type, scroll a long outline and enter and exit Focus. Check light and dark appearances and Reduce Transparency. A headless render cannot verify desktop sampling.

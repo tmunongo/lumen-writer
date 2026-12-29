@@ -178,7 +178,7 @@ fn launch_wizard_creates_each_kind_and_focuses_the_first_draft(cx: &mut TestAppC
     use lumen_core::Kind;
     let tmp = tempfile::tempdir().unwrap();
     cx.update(gpui::init);
-    cx.update(super::enable_glass);
+    cx.update(super::configure_theme);
     let handle = cx.add_window(|window, cx| {
         let view = cx.new(|cx| Editor::welcome(window, cx));
         view.update(cx, |v, cx| {

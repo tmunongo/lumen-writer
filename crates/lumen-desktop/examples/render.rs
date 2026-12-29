@@ -15,7 +15,7 @@ fn main() {
         platform::current_headless_renderer,
     );
     cx.update(gpui::init);
-    cx.update(lumen_desktop::enable_glass);
+    cx.update(lumen_desktop::configure_theme);
     let handle = cx
         .open_window(size(px(1000.), px(740.)), |window, cx| {
             let editor = cx.new(|cx| Editor::new(None, SAMPLE, window, cx));

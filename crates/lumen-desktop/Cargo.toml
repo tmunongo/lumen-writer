@@ -13,3 +13,9 @@ lumen-core = { path = "../lumen-core" }
 [dev-dependencies]
 tempfile = "3"
 gpui-kit = { version = "1.2", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSGlassEffectView", "NSResponder", "NSView", "NSVisualEffectView", "objc2-core-foundation",
+] }

@@ -18,12 +18,16 @@ fn main() -> io::Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui::init(cx);
-            lumen_desktop::enable_glass(cx);
+            lumen_desktop::configure_theme(cx);
             let bounds = Bounds::centered(None, size(px(1080.), px(740.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(800.), px(590.))),
-                window_background: WindowBackgroundAppearance::Blurred,
+                window_background: if cfg!(target_os = "macos") {
+                    WindowBackgroundAppearance::Transparent
+                } else {
+                    WindowBackgroundAppearance::Opaque
+                },
                 window_decorations: Some(WindowDecorations::Client),
                 ..component::TitleBar::window_options()
             };

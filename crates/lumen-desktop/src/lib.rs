@@ -24,6 +24,7 @@ pub const SAMPLE: &str = include_str!(
 );
 
 pub struct Editor {
+    material: Option<NativeView>,
     project: Option<Project>,
     current: usize,
     comments: Vec<Comment>,
@@ -94,6 +95,10 @@ impl Editor {
         })
         .detach();
         let mut view = Self {
+            #[cfg(target_os = "macos")]
+            material: layout::sidebar_material(window, cx),
+            #[cfg(not(target_os = "macos"))]
+            material: None,
             wizard: None,
             query,
             error: None,
@@ -267,4 +272,4 @@ impl Editor {
 
 #[cfg(test)]
 mod tests;
-pub use layout::enable_glass;
+pub use layout::configure_theme;

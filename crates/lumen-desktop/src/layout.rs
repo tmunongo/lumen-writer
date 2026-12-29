@@ -5,11 +5,29 @@ use gpui::{
 };
 use workspace::Wizard;
 
-pub fn enable_glass(cx: &mut App) {
-    // GPUI Kit paints an opaque root by default. Only the sidebar exposes the window blur.
-    let theme = Theme::global_mut(cx);
-    theme.tokens.background.background = transparent_black().into();
-    theme.ring = rgb(0x218780).into();
+pub fn configure_theme(cx: &mut App) {
+    Theme::global_mut(cx).ring = rgb(0x218780).into();
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn sidebar_material(window: &mut Window, cx: &mut App) -> Option<NativeView> {
+    use objc2::{MainThreadMarker, runtime::AnyClass};
+    use objc2_app_kit::{
+        NSGlassEffectView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectView,
+    };
+    let mtm = MainThreadMarker::new()?;
+    let view = if AnyClass::get(c"NSGlassEffectView").is_some() {
+        let glass = NSGlassEffectView::new(mtm);
+        glass.setCornerRadius(16.);
+        glass.into_super()
+    } else {
+        let frost = NSVisualEffectView::new(mtm);
+        frost.setMaterial(NSVisualEffectMaterial::Sidebar);
+        frost.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        frost.into_super()
+    };
+    // SAFETY: This fresh NSView has no parent. GPUI retains it and manages its frame and lifetime.
+    unsafe { NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx) }.ok()
 }
 
 fn accent(cx: &App) -> Hsla {
@@ -21,13 +39,9 @@ fn accent(cx: &App) -> Hsla {
     .into()
 }
 
-fn rail(cx: &App) -> Div {
-    let (top, bottom, edge) = if cx.theme().is_dark() {
-        (0x294247b0, 0x18282c99, 0xffffff24)
-    } else {
-        (0xf0fafcac, 0xb9dcd3a0, 0xffffffce)
-    };
+fn rail() -> Div {
     div()
+        .occlude()
         .flex()
         .flex_col()
         .w(px(248.))
@@ -35,14 +49,6 @@ fn rail(cx: &App) -> Div {
         .flex_shrink_0()
         .p_3()
         .gap_2()
-        .border_1()
-        .border_color(rgba(edge))
-        .rounded_2xl()
-        .bg(linear_gradient(
-            155.,
-            linear_color_stop(rgba(top), 0.),
-            linear_color_stop(rgba(bottom), 1.),
-        ))
 }
 
 fn choice(
@@ -203,7 +209,7 @@ impl Editor {
     }
 
     fn wizard_view(&self, form: &Wizard, cx: &mut Context<Self>) -> Div {
-        let mut sidebar = rail(cx).child(brand()).child(
+        let mut sidebar = rail().child(brand()).child(
             div()
                 .px_2()
                 .pb_1()
@@ -379,7 +385,14 @@ impl Editor {
             .overflow_hidden()
             .p_2()
             .h_full()
-            .bg(cx.theme().background.opacity(0.40))
+            .bg(cx.theme().background)
+            // NativeView cuts through the Metal surface. Paint its controls afterwards.
+            .when_some(self.material.clone(), |v, material| {
+                v.child(div().absolute().inset(px(8.)).child(material))
+            })
+            .when(self.material.is_none(), |v| {
+                v.child(div().absolute().inset(px(8.)).bg(cx.theme().muted))
+            })
             // Clip the outer edge of the border so only the rounded interior shows glass.
             .child(
                 div()
@@ -463,7 +476,7 @@ impl Editor {
             "Search results"
         };
         self.sidebar(
-            rail(cx)
+            rail()
                 .child(heading)
                 .child(div().px_2().text_xs().text_color(accent(cx)).child(group))
                 .child(list),
