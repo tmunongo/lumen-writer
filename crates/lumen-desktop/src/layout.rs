@@ -1,11 +1,14 @@
 use super::*;
 use gpui::{
     assets::IconName as Glyph,
-    component::{Disableable, Icon, Theme, TitleBar, button::ButtonCustomVariant, input::Input},
+    component::{
+        Disableable, Icon, Selectable, Theme, TitleBar, button::ButtonCustomVariant, input::Input,
+    },
 };
 use workspace::{SidebarAction, SidebarForm, Wizard};
 
-pub fn configure_theme(cx: &mut App) {
+pub(super) fn configure_theme(window: &mut Window, cx: &mut App) {
+    Theme::sync_system_appearance(Some(window), cx);
     Theme::global_mut(cx).ring = rgb(0x218780).into();
 }
 
@@ -33,17 +36,13 @@ pub(super) fn window_material(window: &mut Window, cx: &mut App) -> Option<Nativ
     unsafe { NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx) }.ok()
 }
 
-// GPUI text follows the theme, while AppKit glass can sample a desktop of either brightness.
-pub(super) fn glass_colors(dark: bool) -> (Rgba, Rgba) {
-    if dark {
-        (rgba(0x000000a8), rgb(0xc5fff9))
-    } else {
-        (rgba(0xffffff90), rgb(0x002523))
-    }
-}
-
 fn accent(cx: &App) -> Hsla {
-    glass_colors(cx.theme().is_dark()).1.into()
+    if cx.theme().is_dark() {
+        rgb(0x9ceade)
+    } else {
+        rgb(0x06544e)
+    }
+    .into()
 }
 
 fn rail() -> Div {
@@ -73,6 +72,7 @@ fn choice(
     let dark = cx.theme().is_dark();
     Button::new(id)
         .custom(sidebar_button(cx))
+        .selected(selected)
         .w_full()
         .h(px(44.))
         .rounded_lg()
@@ -212,13 +212,15 @@ impl Editor {
         bar.child(self.open_button(cx))
     }
 
-    fn open_button(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("open")
-            .small()
-            .ghost()
-            .icon(Icon::new(Glyph::FolderOpen))
-            .label("Open Project")
-            .on_click(cx.listener(|this, _, w, cx| this.choose_folder(false, w, cx)))
+    fn open_button(&self, cx: &mut Context<Self>) -> Div {
+        div().mx_3().flex_shrink_0().child(
+            Button::new("open")
+                .small()
+                .ghost()
+                .icon(Icon::new(Glyph::FolderOpen))
+                .label("Open Project")
+                .on_click(cx.listener(|this, _, w, cx| this.choose_folder(false, w, cx))),
+        )
     }
 
     fn wizard_view(&self, form: &Wizard, cx: &mut Context<Self>) -> Div {
@@ -879,12 +881,7 @@ impl Render for Editor {
             .size_full()
             .bg(cx.theme().muted)
             .when_some(self.material.clone(), |v, material| {
-                v.child(div().absolute().inset_0().child(material)).child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(glass_colors(cx.theme().is_dark()).0),
-                )
+                v.child(div().absolute().inset_0().child(material))
             })
             .child(self.foreground(cx))
     }

@@ -15,7 +15,6 @@ fn main() {
         platform::current_headless_renderer,
     );
     cx.update(gpui::init);
-    cx.update(lumen_desktop::configure_theme);
     let handle = cx
         .open_window(size(px(1000.), px(740.)), |window, cx| {
             let editor = cx.new(|cx| Editor::new(None, SAMPLE, window, cx));
@@ -101,6 +100,27 @@ fn main() {
             assert_ne!(paper, surface);
             assert_eq!(paper[3], 255);
             frame.save(path.join(format!("{name}.png"))).unwrap();
+            if name == "writing" {
+                let row = cx
+                    .update_window(handle, |_, w, cx| {
+                        w.hover(("draft", 0usize), cx);
+                        w.find(("draft", 0usize)).bounds()
+                    })
+                    .unwrap();
+                let hovered = cx.capture_screenshot(handle).unwrap();
+                let x = f32::from(row.left() + px(6.)) as u32;
+                let y = f32::from(row.center().y) as u32;
+                assert_eq!(frame.get_pixel(x, y), hovered.get_pixel(x, y));
+                cx.update(|cx| {
+                    gpui::component::Theme::change(gpui::component::ThemeMode::Dark, None, cx)
+                });
+                cx.update_window(handle, |_, w, cx| w.render_frame(cx))
+                    .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join("dark.png"))
+                    .unwrap();
+            }
         }
     }
     assert!(

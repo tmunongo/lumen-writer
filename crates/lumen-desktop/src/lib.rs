@@ -48,6 +48,12 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        layout::configure_theme(window, cx);
+        cx.observe_window_appearance(window, |_, w, cx| {
+            layout::configure_theme(w, cx);
+            cx.notify();
+        })
+        .detach();
         let comments = match &mut project {
             Some(p) => std::mem::take(&mut p.comments),
             None if sample == SAMPLE => {
@@ -277,4 +283,3 @@ impl Editor {
 
 #[cfg(test)]
 mod tests;
-pub use layout::configure_theme;
