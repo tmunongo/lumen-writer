@@ -1,0 +1,33 @@
+{
+  "chapters" : [
+    {
+      "id" : "3FFAEFDE-72E7-43BA-BE1B-0777C802DF00",
+      "sheets" : [
+        {
+          "file" : "B9934D90-DC1A-48E4-84DA-C226DDFB811B",
+          "fileLabel" : "Post",
+          "id" : "6F2EF53B-711D-4653-8BB8-D29A6B63FBD4",
+          "title" : "Opening thought"
+        },
+        {
+          "file" : "DCA53AB3-DA16-4F9E-A113-0B5244EC251C",
+          "fileLabel" : "The notebook",
+          "id" : "A964254A-1CB5-415B-8A1E-A174560F3993",
+          "publishHeading" : true,
+          "title" : "The notebook"
+        },
+        {
+          "file" : "29C0BF22-8315-4D4F-97CA-79D4035B5E24",
+          "fileLabel" : "Unfinished",
+          "id" : "540522A0-332B-4BB3-BE87-E32A6616097E",
+          "title" : "Unfinished"
+        }
+      ],
+      "title" : "Post"
+    }
+  ],
+  "id" : "EDB55A7E-2C39-4F29-BF1E-89F37F6F7C39",
+  "projectKind" : "blogPost",
+  "title" : "Post",
+  "version" : 2
+}

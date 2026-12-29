@@ -1,0 +1,34 @@
+{
+  "chapters" : [
+    {
+      "id" : "18E40918-9A46-4761-9620-57DC3D71A218",
+      "sheets" : [
+        {
+          "file" : "FDB004D2-E9E7-457E-B639-021B95601510",
+          "fileLabel" : "Script",
+          "id" : "406658C3-BE97-4BAA-B54C-00D7066FB268",
+          "title" : "Wide shot"
+        },
+        {
+          "file" : "7F244616-3F7D-47DF-9D60-27EBCFEB8A22",
+          "fileLabel" : "Silent shot",
+          "id" : "7079BBDE-C57F-4B59-BA49-E8A9E28E03CF",
+          "shotNotes" : "Hold <close> & cut to the notebook.",
+          "title" : "Silent shot",
+          "visuals" : [
+            {
+              "format" : "png",
+              "id" : "15955CEB-8158-464E-B65B-F45BEECC15D0",
+              "name" : "Reference & detail.png"
+            }
+          ]
+        }
+      ],
+      "title" : "Script"
+    }
+  ],
+  "id" : "9AE4516F-8CB0-4BE8-9744-F78F9CEFBB40",
+  "projectKind" : "youtubeScript",
+  "title" : "Script",
+  "version" : 2
+}
