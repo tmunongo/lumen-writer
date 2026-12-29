@@ -401,6 +401,13 @@ fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
     cx.update_window(handle.into(), |_, w, cx| {
         w.render_frame(cx);
         w.find_by_label("Edit Project word goal, 5 / 5");
+        w.hover(("draft", 0usize), cx);
+        let hovered = w.find(("draft", 0usize)).bounds();
+        let selected = w.find(("draft", 1usize)).bounds();
+        assert!(
+            hovered.bottom() < selected.top(),
+            "Chapter highlights touch"
+        );
         w.click(("draft", 0usize), cx);
         assert_eq!(
             view.read(cx).field.read(cx).value().as_ref(),

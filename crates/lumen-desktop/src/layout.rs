@@ -1,7 +1,7 @@
 use super::*;
 use gpui::{
     assets::IconName as Glyph,
-    component::{Disableable, Icon, Theme, TitleBar, input::Input},
+    component::{Disableable, Icon, Theme, TitleBar, button::ButtonCustomVariant, input::Input},
 };
 use workspace::{SidebarAction, SidebarForm, Wizard};
 
@@ -53,6 +53,12 @@ fn rail() -> Div {
         .gap_2()
 }
 
+fn sidebar_button(cx: &App) -> ButtonCustomVariant {
+    ButtonCustomVariant::new(cx)
+        .hover(cx.theme().foreground.opacity(0.07))
+        .active(cx.theme().foreground.opacity(0.12))
+}
+
 fn choice(
     id: impl Into<ElementId>,
     icon: Glyph,
@@ -62,7 +68,7 @@ fn choice(
 ) -> Button {
     let dark = cx.theme().is_dark();
     Button::new(id)
-        .ghost()
+        .custom(sidebar_button(cx))
         .w_full()
         .h(px(44.))
         .rounded_lg()
@@ -502,13 +508,14 @@ impl Editor {
                 .items_center()
                 .justify_between()
                 .w_full()
+                .px_3()
                 .text_xs()
                 .child(label)
                 .child(div().text_color(accent(cx)).child(text.clone()));
             panel = if editable {
                 panel.child(
                     Button::new(id)
-                        .ghost()
+                        .custom(sidebar_button(cx))
                         .small()
                         .px_0()
                         .w_full()
@@ -557,6 +564,9 @@ impl Editor {
         let mut list = div()
             .id("draft-list")
             .track_scroll(&self.draft_scroll)
+            .flex()
+            .flex_col()
+            .gap(px(6.))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
