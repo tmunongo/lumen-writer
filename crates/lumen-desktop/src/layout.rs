@@ -15,6 +15,8 @@ pub(super) fn sidebar_material(window: &mut Window, cx: &mut App) -> Option<Nati
     use objc2_app_kit::{
         NSGlassEffectView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectView,
     };
+    // A headless renderer can reserve a native view slot but cannot composite AppKit.
+    raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
     let mtm = MainThreadMarker::new()?;
     let view = if AnyClass::get(c"NSGlassEffectView").is_some() {
         let glass = NSGlassEffectView::new(mtm);
@@ -265,14 +267,35 @@ impl Editor {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(section("Project name"))
+                    .gap_3()
                     .child(
-                        Input::new(&form.name)
-                            .id("name")
-                            .aria_label("Project name")
-                            .h(px(38.)),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(section("Project name"))
+                            .child(
+                                Input::new(&form.name)
+                                    .id("name")
+                                    .aria_label("Project name")
+                                    .h(px(38.)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(130.))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(section("Word goal"))
+                            .child(
+                                Input::new(&form.goal)
+                                    .id("word-goal")
+                                    .aria_label("Project word goal")
+                                    .h(px(38.)),
+                            ),
                     ),
             )
             .child(
@@ -405,6 +428,138 @@ impl Editor {
             .child(content)
     }
 
+    fn goals(&self, project: &Project, cx: &mut Context<Self>) -> Div {
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_2()
+            .py_2()
+            .border_t_1()
+            .border_color(cx.theme().border);
+        if let Some(form) = &self.goal_editor {
+            return panel
+                .child(section(if form.index.is_some() {
+                    "Draft word goal"
+                } else {
+                    "Project word goal"
+                }))
+                .child(
+                    Input::new(&form.input)
+                        .id("target")
+                        .aria_label("Word goal")
+                        .small(),
+                )
+                .child(div().text_xs().child("Leave blank to remove the goal."))
+                .when_some(form.error.clone(), |d, e| {
+                    d.child(div().text_xs().text_color(cx.theme().danger).child(e))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("cancel-goal")
+                                .small()
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.close_goal(false, w, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("save-goal")
+                                .small()
+                                .primary()
+                                .label("Save")
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.close_goal(true, w, cx)),
+                                ),
+                        ),
+                );
+        }
+        let total = self.words
+            + project
+                .drafts
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != self.current)
+                .map(|(_, d)| d.words)
+                .sum::<usize>();
+        panel = panel.child(section("Word goals"));
+        for (id, label, index, count, goal) in [
+            ("project-goal", "Project", None, total, &project.goal),
+            (
+                "draft-goal",
+                "Draft",
+                Some(self.current),
+                self.words,
+                &project.drafts[self.current].goal,
+            ),
+        ] {
+            let target = goal.words();
+            let editable = project.writable() && goal.editable();
+            if !editable && target.is_none() {
+                continue;
+            }
+            let text = match target {
+                Some(n) => format!("{count} / {n}"),
+                None => format!("{count} · Set goal"),
+            };
+            let row = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .text_xs()
+                .child(label)
+                .child(div().text_color(accent(cx)).child(text.clone()));
+            panel = if editable {
+                panel.child(
+                    Button::new(id)
+                        .ghost()
+                        .small()
+                        .px_0()
+                        .w_full()
+                        .accessibility_label(format!("Edit {label} word goal, {text}"))
+                        .child(row)
+                        .on_click(cx.listener(move |this, _, w, cx| this.edit_goal(index, w, cx))),
+                )
+            } else {
+                panel.child(row)
+            };
+            if let Some(n) = target {
+                let (color, status) = match (count as i64).cmp(&n) {
+                    std::cmp::Ordering::Less => {
+                        (accent(cx), format!("{} remaining", n - count as i64))
+                    }
+                    std::cmp::Ordering::Equal => (cx.theme().success, "On target".into()),
+                    std::cmp::Ordering::Greater => {
+                        (cx.theme().danger, format!("{} over goal", count as i64 - n))
+                    }
+                };
+                panel = panel
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(cx.theme().foreground.opacity(0.12))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .w(relative((count as f32 / n as f32).min(1.)))
+                                    .bg(color),
+                            ),
+                    )
+                    .child(div().text_xs().child(status));
+            }
+        }
+        panel
+    }
+
     fn project_rail(&self, project: &Project, cx: &mut Context<Self>) -> Div {
         let results = self.results(cx);
         let mut list = div()
@@ -479,7 +634,13 @@ impl Editor {
             rail()
                 .child(heading)
                 .child(div().px_2().text_xs().text_color(accent(cx)).child(group))
-                .child(list),
+                .child(list)
+                .when(
+                    project.writable()
+                        || project.goal.words().is_some()
+                        || project.drafts[self.current].goal.words().is_some(),
+                    |rail| rail.child(self.goals(project, cx)),
+                ),
             cx,
         )
     }

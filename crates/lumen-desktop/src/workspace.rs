@@ -8,8 +8,28 @@ use std::{
 pub(super) struct Wizard {
     pub kind: Kind,
     pub name: Entity<InputState>,
+    pub goal: Entity<InputState>,
     pub parent: Entity<InputState>,
     pub outline: Entity<TextareaState>,
+}
+
+pub(super) struct GoalEditor {
+    pub index: Option<usize>,
+    pub input: Entity<InputState>,
+    pub error: Option<String>,
+}
+
+fn parse_goal(input: &str) -> Result<Option<i64>, String> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok(None);
+    }
+    input
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .map(Some)
+        .ok_or_else(|| "Enter a positive whole number for the word goal.".into())
 }
 
 impl Editor {
@@ -33,9 +53,11 @@ impl Editor {
             .unwrap_or_default();
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
         name.update(cx, |input, cx| input.focus(window, cx));
+        self.goal_editor = None;
         self.wizard = Some(Wizard {
             kind: Kind::Book,
             name,
+            goal: cx.new(|cx| InputState::new(window, cx).placeholder("Optional")),
             parent: cx.new(|cx| {
                 InputState::new(window, cx).default_value(location.display().to_string())
             }),
@@ -93,13 +115,69 @@ impl Editor {
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = &self.wizard else { return };
         let parent = form.parent.read(cx).value();
+        let target = match parse_goal(&form.goal.read(cx).value()) {
+            Ok(target) => target,
+            Err(e) => {
+                self.error = Some(e);
+                cx.notify();
+                return;
+            }
+        };
         let result = Project::create(
             Path::new(parent.as_ref()),
             &form.name.read(cx).value(),
             form.kind,
             &form.outline.read(cx).value(),
+            target,
         );
         self.load(result, window, cx);
+    }
+
+    pub(super) fn edit_goal(
+        &mut self,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.flush(cx) {
+            return;
+        }
+        let Some(project) = &self.project else { return };
+        let goal = index.map_or(&project.goal, |i| &project.drafts[i].goal);
+        let value = goal.words().map(|n| n.to_string()).unwrap_or_default();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Words")
+                .default_value(value)
+        });
+        input.update(cx, |v, cx| {
+            v.focus(window, cx);
+            v.select_all(window, cx);
+        });
+        self.goal_editor = Some(GoalEditor {
+            index,
+            input,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_goal(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if save && let (Some(form), Some(project)) = (&mut self.goal_editor, &mut self.project) {
+            let result = parse_goal(&form.input.read(cx).value()).and_then(|n| {
+                project
+                    .set_word_goal(form.index, n)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(e) = result {
+                form.error = Some(e);
+                cx.notify();
+                return;
+            }
+        }
+        self.goal_editor = None;
+        self.field.update(cx, |v, cx| v.focus(window, cx));
+        cx.notify();
     }
 
     pub(super) fn load(
@@ -273,6 +351,10 @@ impl Editor {
         let key = &event.keystroke;
         let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
         let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
+        let editing_goal = self
+            .goal_editor
+            .as_ref()
+            .is_some_and(|g| g.input.read(cx).focus_handle(cx).is_focused(w));
         match (cmd, key.key.as_str()) {
             (true, "q") => {
                 if self.flush(cx) {
@@ -284,6 +366,9 @@ impl Editor {
             (false, "escape") if self.wizard.is_some() => self.cancel(w, cx),
             (true, "enter") if self.wizard.is_some() => self.create(w, cx),
             _ if self.wizard.is_some() => return,
+            (false, "escape") if self.goal_editor.is_some() => self.close_goal(false, w, cx),
+            (_, "enter") if editing_goal => self.close_goal(true, w, cx),
+            _ if editing_goal => return,
             (true, "p") if self.project.is_some() => {
                 self.focus = false;
                 cx.notify();

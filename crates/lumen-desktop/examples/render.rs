@@ -54,9 +54,11 @@ fn main() {
                             "The Crossing",
                             lumen_core::Kind::Book,
                             "The harbour\nA change of wind\nLandfall",
+                            Some(1200),
                         )
                         .unwrap();
                         book.save_draft(0, SAMPLE).unwrap();
+                        book.set_word_goal(Some(0), Some(180)).unwrap();
                         cx.new(|cx| Editor::new(Some(book), "", window, cx))
                     } else if name == "workspace" {
                         let book = lumen_core::Project::open(

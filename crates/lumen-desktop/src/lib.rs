@@ -33,6 +33,7 @@ pub struct Editor {
     focus: bool,
     words: usize,
     wizard: Option<workspace::Wizard>,
+    goal_editor: Option<workspace::GoalEditor>,
     query: Entity<InputState>,
     error: Option<String>,
     save_task: Option<Task<()>>,
@@ -100,6 +101,7 @@ impl Editor {
             #[cfg(not(target_os = "macos"))]
             material: None,
             wizard: None,
+            goal_editor: None,
             query,
             error: None,
             save_task: None,
@@ -223,6 +225,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.goal_editor = None;
         let query = self.query.read(cx).value();
         self.query.update(cx, |q, cx| q.set_value("", window, cx));
         let Some(draft) = self.project.as_ref().and_then(|p| p.drafts.get(index)) else {

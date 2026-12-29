@@ -26,6 +26,13 @@ pub(super) fn is_desktop_project(root: &Path, project: Uuid) -> bool {
         && read(&marker).is_ok_and(|s| s == project.to_string())
 }
 
+fn validate_goal(target: Option<i64>) -> io::Result<()> {
+    if target.is_some_and(|n| n <= 0) {
+        return Err(invalid("Enter a word goal greater than zero."));
+    }
+    Ok(())
+}
+
 impl Project {
     pub fn writable(&self) -> bool {
         self.writable
@@ -34,7 +41,14 @@ impl Project {
         &self.root
     }
 
-    pub fn create(parent: &Path, name: &str, kind: Kind, outline: &str) -> io::Result<Self> {
+    pub fn create(
+        parent: &Path,
+        name: &str,
+        kind: Kind,
+        outline: &str,
+        target: Option<i64>,
+    ) -> io::Result<Self> {
+        validate_goal(target)?;
         let name = name.trim();
         if name.is_empty()
             || name.starts_with('.')
@@ -72,6 +86,9 @@ impl Project {
         let project = Uuid::new_v4();
         let mut manifest =
             json!({"id":project.to_string().to_uppercase(),"version":1,"title":name});
+        if let Some(words) = target {
+            manifest["writingGoal"] = json!({"words": words});
+        }
         let mut chapters = Vec::new();
         let mut sheets = Vec::new();
         let folder = root.join("Sheets");
@@ -107,12 +124,76 @@ impl Project {
         Self::open(&root)
     }
 
-    /// Returns the recovery path when another writer changed this draft.
-    pub fn save_draft(&mut self, index: usize, text: &str) -> io::Result<Option<PathBuf>> {
-        let root = &self.root;
-        if !self.writable || !is_desktop_project(root, self.id) {
+    fn lock(&self) -> io::Result<File> {
+        if !self.writable || !is_desktop_project(&self.root, self.id) {
             return Err(invalid("This project is read only."));
         }
+        let guard = File::options()
+            .read(true)
+            .write(true)
+            .open(self.root.join(MARKER))?;
+        guard
+            .try_lock()
+            .map_err(|_| invalid("Another save is in progress. Try saving again."))?;
+        Ok(guard)
+    }
+
+    pub fn set_word_goal(&mut self, index: Option<usize>, target: Option<i64>) -> io::Result<()> {
+        validate_goal(target)?;
+        let _guard = self.lock()?;
+        let path = self.root.join("Manuscript.json");
+        let original = read(&path)?;
+        // Patch only the selected goal so Swift metadata and other measures survive.
+        let mut book: serde_json::Value = json(&original, "Manuscript.json")?;
+        let matches_id = |v: &serde_json::Value, id| {
+            v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()) == Some(id)
+        };
+        let stale = || invalid("Project changed on disk. Reopen it before editing goals.");
+        if !matches_id(&book, self.id)
+            || book["version"] != if self.kind == Kind::Book { 1 } else { 2 }
+        {
+            return Err(stale());
+        }
+        let (goal, node) = if let Some(index) = index {
+            let draft = self.drafts.get_mut(index).ok_or_else(stale)?;
+            let sheet = book["chapters"]
+                .as_array_mut()
+                .ok_or_else(stale)?
+                .iter_mut()
+                .filter_map(|chapter| chapter["sheets"].as_array_mut())
+                .flatten()
+                .find(|sheet| matches_id(sheet, draft.id))
+                .ok_or_else(stale)?;
+            (&mut draft.goal, sheet)
+        } else {
+            (&mut self.goal, &mut book)
+        };
+        if !goal.editable() || node.get("writingGoal").filter(|v| !v.is_null()) != goal.0.as_ref() {
+            return Err(stale());
+        }
+        if let Some(words) = target {
+            node["writingGoal"]["words"] = words.into();
+        } else {
+            node.as_object_mut()
+                .ok_or_else(stale)?
+                .remove("writingGoal");
+        }
+        let next = node.get("writingGoal").cloned();
+        let mut pending = NamedTempFile::new_in(&self.root)?;
+        serde_json::to_writer_pretty(&mut pending, &book)?;
+        pending.as_file().sync_all()?;
+        if read(&path)? != original {
+            return Err(stale());
+        }
+        pending.persist(&path)?;
+        goal.0 = next;
+        Ok(())
+    }
+
+    /// Returns the recovery path when another writer changed this draft.
+    pub fn save_draft(&mut self, index: usize, text: &str) -> io::Result<Option<PathBuf>> {
+        let _guard = self.lock()?;
+        let root = &self.root;
         let draft = self
             .drafts
             .get_mut(index)
@@ -120,13 +201,6 @@ impl Project {
         if text == draft.text {
             return Ok(None);
         }
-        let guard = File::options()
-            .read(true)
-            .write(true)
-            .open(root.join(MARKER))?;
-        guard
-            .try_lock()
-            .map_err(|_| invalid("Another save is in progress. Try saving again."))?;
         let folder = root.join("Sheets");
         if !folder.symlink_metadata()?.is_dir() {
             return Err(invalid("The Sheets folder was replaced."));
@@ -152,6 +226,7 @@ impl Project {
             return Ok(Some(recovery));
         }
         pending.persist(&path)?;
+        draft.words = text.split_whitespace().count();
         draft.text = text.into();
         Ok(None)
     }
@@ -165,13 +240,15 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         for kind in [Kind::Book, Kind::BlogPost, Kind::YoutubeScript] {
             let title = format!("Café {kind:?}");
-            let mut p = Project::create(tmp.path(), &title, kind, " One\r\n\n Two ").unwrap();
+            let mut p =
+                Project::create(tmp.path(), &title, kind, " One\r\n\n Two ", Some(1200)).unwrap();
             assert!(p.writable());
             assert_eq!(p.drafts.len(), 2);
             assert_eq!(p.kind, kind);
             p.save_draft(1, "🌊 **two**").unwrap();
-            assert!(Project::create(tmp.path(), &title, kind, "").is_err());
+            assert!(Project::create(tmp.path(), &title, kind, "", None).is_err());
             let again = Project::open(p.root()).unwrap();
+            assert_eq!(again.goal.words(), Some(1200));
             assert!(again.drafts[0].text.is_empty());
             assert_eq!(again.drafts[1].text, "🌊 **two**");
             assert_eq!(again.drafts[1].id, p.drafts[1].id);
@@ -179,12 +256,43 @@ mod tests {
     }
 
     #[test]
+    fn goals_preserve_deadlines_and_reject_stale_or_different_goals() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(Project::create(tmp.path(), "Draft", Kind::Book, "", Some(0)).is_err());
+        let p = Project::create(tmp.path(), "Draft", Kind::Book, "A\nB", Some(100)).unwrap();
+        let path = p.root().join("Manuscript.json");
+        let mut book: serde_json::Value = serde_json::from_str(&read(&path).unwrap()).unwrap();
+        let date = json!({"year":2027,"month":5,"day":7});
+        book["writingGoal"]["deadline"] = date.clone();
+        book["chapters"][1]["sheets"][0]["writingGoal"] = json!({"characters":500});
+        fs::write(&path, book.to_string()).unwrap();
+        let mut a = Project::open(p.root()).unwrap();
+        let mut b = Project::open(p.root()).unwrap();
+        a.set_word_goal(None, Some(400)).unwrap();
+        assert!(b.set_word_goal(None, Some(200)).is_err());
+        b.set_word_goal(Some(0), Some(30)).unwrap();
+        assert!(b.set_word_goal(Some(1), Some(40)).is_err());
+        let mut current = Project::open(p.root()).unwrap();
+        assert_eq!(current.goal.words(), Some(400));
+        assert_eq!(current.goal.0.as_ref().unwrap()["deadline"], date);
+        assert_eq!(current.drafts[0].goal.words(), Some(30));
+        assert_eq!(current.drafts[1].goal.0, Some(json!({"characters":500})));
+        current.set_word_goal(Some(0), None).unwrap();
+        assert!(
+            Project::open(p.root()).unwrap().drafts[0]
+                .goal
+                .words()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn stale_save_recovers_and_preserves_the_disk_copy() {
         let tmp = tempfile::tempdir().unwrap();
         for bad in ["", " .. ", "../bad", "a/b", "a\\b"] {
-            assert!(Project::create(tmp.path(), bad, Kind::Book, "").is_err());
+            assert!(Project::create(tmp.path(), bad, Kind::Book, "", None).is_err());
         }
-        let mut a = Project::create(tmp.path(), "Draft", Kind::Book, "").unwrap();
+        let mut a = Project::create(tmp.path(), "Draft", Kind::Book, "", None).unwrap();
         let mut b = Project::open(a.root()).unwrap();
         a.save_draft(0, "new version").unwrap();
         let recovery = b.save_draft(0, "other version").unwrap().unwrap();

@@ -24,6 +24,8 @@ struct Manifest {
     version: u32,
     id: Uuid,
     project_kind: Option<Kind>,
+    #[serde(default)]
+    writing_goal: Goal,
     title: String,
     chapters: Vec<Chapter>,
 }
@@ -41,6 +43,8 @@ struct Sheet {
     id: Uuid,
     title: String,
     file: Uuid,
+    #[serde(default)]
+    writing_goal: Goal,
     publish_heading: Option<bool>,
     shot_notes: Option<String>,
     visuals: Option<Vec<Visual>>,
@@ -83,7 +87,23 @@ impl Anchor {
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(transparent)]
+pub struct Goal(Option<serde_json::Value>);
+
+impl Goal {
+    pub fn words(&self) -> Option<i64> {
+        self.0.as_ref()?.get("words")?.as_i64().filter(|n| *n > 0)
+    }
+
+    pub fn editable(&self) -> bool {
+        self.0.is_none() || self.words().is_some()
+    }
+}
+
 pub struct Draft {
+    pub goal: Goal,
+    pub words: usize,
     pub id: Uuid,
     pub file: Uuid,
     pub chapter: String,
@@ -94,6 +114,7 @@ pub struct Draft {
 }
 
 pub struct Project {
+    pub goal: Goal,
     root: std::path::PathBuf,
     writable: bool,
     pub id: Uuid,
@@ -192,12 +213,15 @@ impl Project {
                         return Err(invalid(format!("Missing {name}")));
                     }
                 }
+                let text = read(&path)?;
                 drafts.push(Draft {
+                    goal: item.writing_goal,
+                    words: text.split_whitespace().count(),
                     id: item.id,
                     file: item.file,
                     chapter: chapter.title.clone(),
                     title: item.title,
-                    text: read(&path)?,
+                    text,
                     shot_notes: item.shot_notes,
                     publish_heading: item.publish_heading.unwrap_or_default(),
                 });
@@ -210,6 +234,7 @@ impl Project {
             root,
             writable,
             id: manifest.id,
+            goal: manifest.writing_goal,
             title: manifest.title,
             kind,
             drafts,

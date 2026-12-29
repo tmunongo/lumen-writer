@@ -307,7 +307,7 @@ fn wizard_creates_searches_saves_and_reopens(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn conflicting_edit_can_be_reopened_without_overwriting_the_other_writer(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
-    let mut other = Project::create(tmp.path(), "Coast", super::Kind::Book, "").unwrap();
+    let mut other = Project::create(tmp.path(), "Coast", super::Kind::Book, "", None).unwrap();
     let (handle, view) = editor(cx, Some(Project::open(other.root()).unwrap()), "");
     other.save_draft(0, "On disk").unwrap();
     cx.update_window(handle.into(), |_, w, cx| {
@@ -331,4 +331,46 @@ fn conflicting_edit_can_be_reopened_without_overwriting_the_other_writer(cx: &mu
         assert!(view.read(cx).project.as_ref().unwrap().writable());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn project_and_draft_goals_follow_the_active_text(cx: &mut TestAppContext) {
+    use gpui::test::TestQueryExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let (handle, view) = editor(cx, None, SAMPLE);
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("new", cx);
+        view.update(cx, |v, cx| {
+            v.folder_selected(tmp.path().into(), true, w, cx)
+        });
+        w.input("Tides", cx);
+        w.click("word-goal", cx);
+        w.input("25", cx);
+        w.click("create", cx);
+        w.input("At sea", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.find_by_label("Edit Project word goal, 2 / 25");
+        w.click("draft-goal", cx);
+        w.input("0", cx);
+        w.click("save-goal", cx);
+        assert!(view.read(cx).goal_editor.as_ref().unwrap().error.is_some());
+        w.click("cancel-goal", cx);
+        w.click("draft-goal", cx);
+        w.input("2", cx);
+        w.press("enter", cx);
+        w.render_frame(cx);
+        w.find_by_label("Edit Draft word goal, 2 / 2");
+        w.click("project-goal", cx);
+        w.input("10", cx);
+        w.click("save-goal", cx);
+    })
+    .unwrap();
+    let book = Project::open(&tmp.path().join("Tides")).unwrap();
+    assert_eq!(book.goal.words(), Some(10));
+    assert_eq!(book.drafts[0].goal.words(), Some(2));
 }
