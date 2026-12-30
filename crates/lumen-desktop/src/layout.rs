@@ -176,10 +176,12 @@ impl Editor {
         }
         if self.focus {
             return bar.child(div().flex_1()).child(
-                titlebar_button("focus")
-                    .ghost()
-                    .label("Exit Focus")
-                    .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
+                div().mx_3().flex_shrink_0().child(
+                    titlebar_button("focus")
+                        .ghost()
+                        .label("Exit Focus")
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
+                ),
             );
         }
         bar = bar.child(
