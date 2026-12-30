@@ -16,7 +16,7 @@ The equivalent Cargo launch commands follow.
 
 | Command | What to try |
 | --- | --- |
-| `cargo run --locked -p lumen-desktop` | Choose Book, Blog Post or YouTube Script. Enter a name, choose a local folder and optionally enter one chapter, point or beat per line. Select **Create Project** and start typing. |
+| `cargo run --locked -p lumen-desktop` | Choose Book, Blog Post or YouTube Script. Enter a name, choose a folder and optionally enter one chapter, point or beat per line. Select **Create Project** and start typing. |
 | `cargo run --locked -p lumen-desktop -- --long` | Type near the end of the 25,000-word practice draft, scroll and try a long paste. |
 | `cargo run --locked -p lumen-desktop -- fixtures/Book` | Browse the Swift book using Previous and Next. Substitute `fixtures/Post` or `fixtures/Script` to try the other project kinds. |
 
@@ -28,7 +28,7 @@ Set an optional **Word goal** in the wizard or click **Project** or **Draft** un
 
 In a book, select **Research** or press Option–Cmd–R on Mac (Ctrl–Alt–R on Windows and Linux). Save private chapter notes, add a source, then use **Insert citation** to place its numbered marker at the caret. If text is selected the citation goes after it. In another chapter, choose the source under **Use existing source** and add a separate takeaway. The source details are shared across chapters. Removing it from one chapter keeps existing citations and other chapters intact. Use **Done** to return to writing. In a narrow window, Research temporarily replaces the chapter list. Previous and Next remain available.
 
-**Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination and full recovery remain open work.
+**Storage and sync.** Lumen uses ordinary filesystem operations for every project. A sync client can replicate the [whole folder](../README.md#work-across-devices). New projects use a visible `Lumen.project` file containing the project ID. Older desktop projects use `.lumen-desktop`. Without a matching marker the project opens read-only. Draft edits autosave after 350 ms. The local file lock cannot coordinate separate devices. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen.
 
 **Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads outlines and comments. The script shot inspector is still pending. Comment marks require an exact, unique match of the quotation and its context.
 
@@ -127,7 +127,7 @@ Each row is a separately testable delivery. Start with scripts because they reus
 ## Stage 6 · Release by platform
 
 - Finish platform menus, shortcuts, file pickers, recent projects, multiple windows and icon import. Preserve Mac symbol names with portable fallback artwork. Check keyboard navigation, scaling, accessibility and sustained writing on installed builds. Test Linux under Wayland and X11.
-- Keep iCloud writing disabled until a Mac adapter reproduces [file coordination, download state and conflict archival](../Lumen/ProjectMonitor.swift). Test two Macs offline and reconnect with separate sheets, competing edits and conflicting chapter orders. Test cloud-only files offline. Archive every alternative before resolving conflicts. Cross-platform sync is a separate product decision.
+- Test synced folders on two devices using different providers and operating systems. Reconnect after offline edits to separate drafts, the same draft and chapter order. Check incomplete downloads, conflicting copies and missing files. Preserve both versions before resolving conflicts.
 - Ship a separately named preview with its own preferences. Test installation, upgrade and removal on clean machines using signed and notarized macOS builds, a signed Windows installer and a Linux package. Release each platform when its checks pass.
 
-**Mac replacement decision.** Keep Swift available until a complete chapter has been written and exported in Rust, the recovery and iCloud trials pass, and the latest Rust-edited copy reopens in Swift. To roll back, close Rust, back up the whole project and any recovery copies, then open the project in Swift. Never run both editors against the same working folder.
+**Release check.** Write and export a complete chapter, reopen it on a second device after sync finishes and verify recovery from a conflicting edit. Keep a separate backup for these trials.

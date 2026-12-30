@@ -152,7 +152,7 @@ pub struct Project {
     pub sources: Vec<Source>,
     pub goal: Goal,
     root: std::path::PathBuf,
-    writable: bool,
+    marker: Option<std::path::PathBuf>,
     pub id: Uuid,
     pub title: String,
     pub kind: Kind,
@@ -259,7 +259,7 @@ impl Project {
         }
         let outline = optional(&root.join("Outline.json"))?;
         let comments = optional(&root.join("Revision Notes.json"))?;
-        let writable = storage::is_desktop_project(&root, manifest.id);
+        let marker = storage::desktop_marker(&root, manifest.id);
         let sources = manifest.sources.unwrap_or_default();
         let mut source_ids = HashSet::new();
         if sources.iter().any(|s| !source_ids.insert(s.id)) {
@@ -268,7 +268,7 @@ impl Project {
         Ok(Self {
             sources,
             root,
-            writable,
+            marker,
             id: manifest.id,
             goal: manifest.writing_goal,
             title: manifest.title,

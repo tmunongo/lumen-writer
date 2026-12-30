@@ -376,7 +376,7 @@ fn quit_action_leaves_a_failed_save_available_for_retry(cx: &mut TestAppContext)
     let guard = std::fs::File::options()
         .read(true)
         .write(true)
-        .open(root.join(".lumen-desktop"))
+        .open(root.join("Lumen.project"))
         .unwrap();
     guard.try_lock().unwrap();
     let (handle, view) = editor(cx, Some(book), "");

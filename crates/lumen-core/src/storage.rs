@@ -18,7 +18,9 @@ pub enum DraftEdit<'a> {
     ShotNotes(&'a str),
 }
 
-const MARKER: &str = ".lumen-desktop";
+// Some sync providers omit hidden files.
+const MARKER: &str = "Lumen.project";
+const LEGACY_MARKER: &str = ".lumen-desktop";
 
 fn id() -> String {
     Uuid::new_v4().to_string().to_uppercase()
@@ -30,10 +32,15 @@ fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-pub(super) fn is_desktop_project(root: &Path, project: Uuid) -> bool {
+pub(super) fn desktop_marker(root: &Path, project: Uuid) -> Option<PathBuf> {
     let marker = root.join(MARKER);
-    marker.symlink_metadata().is_ok_and(|m| m.is_file())
-        && read(&marker).is_ok_and(|s| s == project.to_string())
+    let marker = match marker.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => root.join(LEGACY_MARKER),
+        _ => marker,
+    };
+    (marker.symlink_metadata().is_ok_and(|m| m.is_file())
+        && read(&marker).is_ok_and(|s| s == project.to_string()))
+    .then_some(marker)
 }
 
 fn sheet_entry(title: &str, sheet: Uuid, file: Uuid) -> Value {
@@ -81,7 +88,7 @@ fn validate_goal(target: Option<i64>) -> io::Result<()> {
 
 impl Project {
     pub fn writable(&self) -> bool {
-        self.writable
+        self.marker.is_some()
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -143,7 +150,6 @@ impl Project {
         let mut sheets = Vec::new();
         let folder = root.join("Sheets");
         fs::create_dir(&folder)?;
-        fs::create_dir(root.join("Notes"))?;
         for title in titles {
             let file = Uuid::new_v4();
             let name = file.to_string().to_uppercase();
@@ -177,13 +183,14 @@ impl Project {
     }
 
     fn lock(&self) -> io::Result<File> {
-        if !self.writable || !is_desktop_project(&self.root, self.id) {
+        let marker = self
+            .marker
+            .as_ref()
+            .ok_or_else(|| invalid("This project is read only."))?;
+        if desktop_marker(&self.root, self.id).as_ref() != Some(marker) {
             return Err(invalid("This project is read only."));
         }
-        let guard = File::options()
-            .read(true)
-            .write(true)
-            .open(self.root.join(MARKER))?;
+        let guard = File::options().read(true).write(true).open(marker)?;
         guard
             .try_lock()
             .map_err(|_| invalid("Another save is in progress. Try saving again."))?;
@@ -459,7 +466,7 @@ impl Project {
         {
             let recovery: PathBuf = root.join(format!("Recovered draft - {}.md", id()));
             pending.persist_noclobber(&recovery)?;
-            self.writable = false;
+            self.marker = None;
             return Ok(Some(recovery));
         }
         pending.persist(path)?;
@@ -611,6 +618,41 @@ mod tests {
                 .words()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn synced_folder_without_hidden_files_or_empty_directories_is_editable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut p = Project::create(tmp.path(), "Original", Kind::Book, "", None).unwrap();
+        p.save_draft(0, "On the first device").unwrap();
+        let copy = tmp.path().join("Copy");
+        fs::create_dir(&copy).unwrap();
+        fs::create_dir(copy.join("Sheets")).unwrap();
+        for file in ["Manuscript.json", "Lumen.project"] {
+            fs::copy(p.root().join(file), copy.join(file)).unwrap();
+        }
+        let sheet = &p.drafts[0].path;
+        fs::copy(sheet, copy.join("Sheets").join(sheet.file_name().unwrap())).unwrap();
+        let mut other = Project::open(&copy).unwrap();
+        assert_eq!(other.drafts[0].text, "On the first device");
+        other.save_note(0, "New note").unwrap();
+        other.save_draft(0, "On the second device").unwrap();
+        let reopened = Project::open(&copy).unwrap();
+        assert_eq!(reopened.notes[&p.drafts[0].chapter_id], "New note");
+        assert_eq!(reopened.drafts[0].text, "On the second device");
+    }
+
+    #[test]
+    fn legacy_marker_still_locks_and_validates_the_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = Project::create(tmp.path(), "Old", Kind::Book, "", None).unwrap();
+        let marker = p.root().join(LEGACY_MARKER);
+        fs::rename(p.root().join(MARKER), &marker).unwrap();
+        let mut old = Project::open(p.root()).unwrap();
+        old.save_draft(0, "Legacy").unwrap();
+        fs::write(marker, "different project").unwrap();
+        assert!(old.save_draft(0, "Wrong").is_err());
+        assert!(!Project::open(p.root()).unwrap().writable());
     }
 
     #[test]

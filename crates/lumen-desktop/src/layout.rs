@@ -676,7 +676,7 @@ impl Editor {
                 div()
                     .text_xs()
                     .mt_2()
-                    .child("Read only. Create a new project to write in this build."),
+                    .child("Read only. Check that the whole project is downloaded. Swift projects open read-only."),
             )
         });
         let group = if self.query.read(cx).value().trim().is_empty() {

@@ -14,9 +14,17 @@ Check [GitHub Releases](https://github.com/tmunongo/lumen-writer/releases) for a
 - **macOS** — Unzip the download, move `Lumen.app` to Applications and open it.
 - **Linux x86_64** — In the download directory, run `chmod +x lumen-desktop-Linux-x86_64.AppImage` and then `./lumen-desktop-Linux-x86_64.AppImage`. If FUSE is unavailable, try adding `--appimage-extract-and-run`.
 
-Choose **Try an unsaved sample** to explore the editor. To save your work, pick a project type, name the project and choose a local folder. Enter one chapter, point or beat per line, or leave the outline blank for a single draft. Select **Create Project** to start writing.
+Choose **Try an unsaved sample** to explore the editor. To save your work, pick a project type, name the project and choose a folder. Enter one chapter, point or beat per line, or leave the outline blank for a single draft. Select **Create Project** to start writing.
 
-**Use local test projects.** The preview autosaves projects created in its wizard. Existing Swift projects open read-only. Keep a backup of the whole folder and avoid editing the same folder in both apps. The preview lacks iCloud coordination. If a draft changes on disk, look for `Recovered draft - <id>.md` in the project folder before reopening.
+## Work across devices
+
+Choose any writable folder, including one managed by a sync app such as [iCloud Drive](https://support.apple.com/en-euro/guide/mac-help/mchl1a02d711/27/mac/27) or [Proton Drive](https://proton.me/support/proton-drive-macos-on-demand-sync). Lumen saves files locally. Your sync app transfers them between devices.
+
+1. Keep the entire project folder available offline. Include `Lumen.project` or, for older desktop projects, the hidden `.lumen-desktop` file.
+2. Close the project on one device and let both devices finish syncing before opening it on the other. **Saved locally** only confirms the local save.
+3. Keep a separate backup. If Lumen detects a draft conflict, compare `Recovered draft - <id>.md` with the saved draft before restoring edits. Your sync app may also create conflict copies.
+
+Swift projects open read-only. Older desktop builds may also open new projects read-only. Use the current build on each device.
 
 ## Write and export
 

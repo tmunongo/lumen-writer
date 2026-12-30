@@ -66,6 +66,9 @@ impl Project {
         let (_, book) = self.current_manifest()?;
         let chapter = self.research_chapter(&book, index)?;
         let folder = self.root.join("Notes");
+        if !folder.try_exists()? && self.notes.is_empty() {
+            fs::create_dir(&folder)?;
+        }
         if !folder.symlink_metadata()?.is_dir() {
             return Err(stale());
         }
