@@ -17,7 +17,7 @@ use gpui::{
     *,
 };
 use lumen_core::{
-    Comment, Kind, Project,
+    Comment, DraftEdit, Kind, Project,
     format::Format,
     prose::{Style, spans},
 };

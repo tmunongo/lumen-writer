@@ -1,6 +1,6 @@
 # Lumen desktop rewrite in Rust and GPUI
 
-**Proposal.** Keep the Swift app available on macOS while we test whether one Rust app can serve macOS, Windows and Linux. Keep the same local project folders so writers can go back to Swift without converting a manuscript.
+Rust and GPUI are the focus of desktop development. The [Swift archive](https://github.com/tmunongo/lumen-writer/tree/archive/swift) preserves the previous implementation for reference.
 
 The first decision is whether GPUI can deliver Lumen's writing experience. The first usable release is a local blog editor. A post exercises the whole path from outline to publication in one chapter. It lets us test the shared editor, storage and export design before taking on book research, pagination or video assets.
 
@@ -28,7 +28,7 @@ Set an optional **Word goal** in the wizard or click **Project** or **Draft** un
 
 In a book, select **Research** or press Option–Cmd–R on Mac (Ctrl–Alt–R on Windows and Linux). Save private chapter notes, add a source, then use **Insert citation** to place its numbered marker at the caret. If text is selected the citation goes after it. In another chapter, choose the source under **Use existing source** and add a separate takeaway. The source details are shared across chapters. Removing it from one chapter keeps existing citations and other chapters intact. Use **Done** to return to writing. In a narrow window, Research temporarily replaces the chapter list. Previous and Next remain available.
 
-**Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination, full recovery and reordering sections remain open work.
+**Use disposable local projects.** The wizard adds a hidden `.lumen-desktop` marker. Projects without a matching marker, including existing Swift projects, open read-only. Draft edits autosave after 350 ms. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen. Never edit one folder in both apps at once. iCloud coordination and full recovery remain open work.
 
 **Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads outlines and comments. The script shot inspector is still pending. Comment marks require an exact, unique match of the quotation and its context.
 
@@ -91,7 +91,7 @@ Implement read-only open first. Follow [Manuscript.swift](../Lumen/Manuscript.sw
 
 The branch now opens in the project wizard. Test each type with an empty outline and with several named sections. Check that a duplicate name leaves the existing project and the form intact. Write in two sections, search for a phrase from the title bar, reopen the project and compare both drafts. Keep the writing area opaque when the backdrop changes.
 
-**Next parity check.** Add points and beats to existing short projects. Rename, reorder and remove sections, then reopen and verify the draft identities and order. Test keyboard navigation, the native folder chooser, window controls, contrast and sidebar blur on each desktop. Keep structural edits on test projects until the recovery checks below pass.
+**Next parity check.** Add points and beats to existing short projects. Use **…** on the selected draft to rename it or move it up or down. Reopen and verify draft identities and export order. Section removal remains open work. Test keyboard navigation, the native folder chooser, window controls, contrast and sidebar blur on each desktop. Keep structural edits on test projects until the recovery checks below pass.
 
 ## Stage 3 · Trust local saves and recovery
 

@@ -16,6 +16,7 @@ pub(super) struct Wizard {
 #[derive(Clone, Copy)]
 pub(super) enum SidebarAction {
     Draft(Kind),
+    Rename,
     Goal(Option<usize>),
 }
 
@@ -150,6 +151,17 @@ impl Editor {
         }
         let Some(project) = &self.project else { return };
         let (placeholder, value) = match action {
+            SidebarAction::Rename => {
+                let d = &project.drafts[self.current];
+                (
+                    "Title",
+                    if project.kind == Kind::Book {
+                        d.chapter.clone()
+                    } else {
+                        d.title.clone()
+                    },
+                )
+            }
             SidebarAction::Draft(Kind::Book) => ("Chapter title", String::new()),
             SidebarAction::Draft(Kind::BlogPost) => ("Section title", String::new()),
             SidebarAction::Draft(Kind::YoutubeScript) => ("Beat title", String::new()),
@@ -187,6 +199,10 @@ impl Editor {
             let result = match form.action {
                 SidebarAction::Goal(index) => parse_goal(&value)
                     .and_then(|n| project.set_word_goal(index, n).map_err(|e| e.to_string())),
+                SidebarAction::Rename => project
+                    .edit_draft(self.current, DraftEdit::Rename(&value))
+                    .map(|_| ())
+                    .map_err(|e| e.to_string()),
                 SidebarAction::Draft(_) => match project.add_draft(&value) {
                     Ok(index) => {
                         self.show_draft(index, true, window, cx);

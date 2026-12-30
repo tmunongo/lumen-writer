@@ -7,7 +7,7 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-enum Edit {
+pub(super) enum Edit {
     Note,
     Source(Option<usize>),
     Detach(usize),
@@ -293,7 +293,7 @@ impl Editor {
             )
     }
 
-    fn research_dialog(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn research_dialog(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) {
         if !self.flush(cx) {
             return;
         }
@@ -302,9 +302,16 @@ impl Editor {
         };
         let draft = self.current;
         let chapter = p.drafts[draft].chapter_id;
+        let sheet = p.drafts[draft].id;
+        let script = p.kind == Kind::YoutubeScript;
         let fields = match edit {
             Edit::Note => {
-                let note = p.notes.get(&chapter).cloned().unwrap_or_default();
+                let note = if script {
+                    p.drafts[draft].shot_notes.clone()
+                } else {
+                    p.notes.get(&chapter).cloned()
+                }
+                .unwrap_or_default();
                 Fields::Note(cx.new(|cx| {
                     TextareaState::new(w, cx)
                         .soft_wrap(true)
@@ -333,6 +340,7 @@ impl Editor {
             }
         };
         let (title, action) = match edit {
+            Edit::Note if script => ("Shot notes", "Save notes"),
             Edit::Note => ("Chapter notes", "Save notes"),
             Edit::Source(None) => ("New source", "Save source"),
             Edit::Source(Some(_)) => ("Shared source", "Save source"),
@@ -350,7 +358,7 @@ impl Editor {
             let error = error.clone();
             let editor = editor.clone();
             let fields = fields.clone();
-            let body = fields.body(cx).when_some(message, |d, e| {
+            let body = fields.body(title, cx).when_some(message, |d, e| {
                 d.child(div().text_color(cx.theme().danger).child(e))
             });
             let save = Button::new("save-research")
@@ -362,7 +370,9 @@ impl Editor {
                             .project
                             .as_mut()
                             .filter(|p| {
-                                p.drafts.get(draft).is_some_and(|d| d.chapter_id == chapter)
+                                p.drafts
+                                    .get(draft)
+                                    .is_some_and(|d| d.chapter_id == chapter && d.id == sheet)
                             })
                             .ok_or_else(|| {
                                 std::io::Error::other("This chapter is no longer open.")
@@ -427,6 +437,9 @@ impl Fields {
 
     fn save(&self, project: &mut Project, draft: usize, cx: &App) -> std::io::Result<()> {
         match self {
+            Self::Note(note) if project.kind == Kind::YoutubeScript => project
+                .edit_draft(draft, DraftEdit::ShotNotes(&note.read(cx).value()))
+                .map(|_| ()),
             Self::Note(note) => project.save_note(draft, &note.read(cx).value()),
             Self::Detach(i) => project.detach_source(draft, *i),
             Self::Source {
@@ -450,10 +463,10 @@ impl Fields {
         }
     }
 
-    fn body(&self, cx: &App) -> Div {
+    fn body(&self, title: &'static str, cx: &App) -> Div {
         let mut fields = div().flex().flex_col().gap_2().text_sm();
         match self {
-            Self::Note(note) => fields.child(Textarea::new(note).aria_label("Chapter notes").h(px(200.)).w_full()),
+            Self::Note(note) => fields.child(Textarea::new(note).aria_label(title).h(px(200.)).w_full()),
             Self::Detach(_) => fields.child("This removes the chapter takeaway. Other chapters and existing citations keep the source."),
             Self::Source{index,info,excerpt,takeaway} => {
                 if index.is_some() {

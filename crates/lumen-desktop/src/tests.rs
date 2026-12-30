@@ -938,3 +938,96 @@ fn compile_options_follow_the_saved_book_without_editing_sheets(cx: &mut TestApp
     let s = p.compile_settings().unwrap();
     assert!(s.letter && s.title_page && s.indent && s.chapter_breaks);
 }
+
+#[gpui_kit::test]
+fn draft_menu_keeps_the_active_section_and_publishes_its_heading(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let post = Project::create(
+        tmp.path(),
+        "Tide",
+        super::Kind::BlogPost,
+        "First\nSecond",
+        None,
+    )
+    .unwrap();
+    let (handle, view) = editor(cx, Some(post), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("One", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("draft-actions", cx);
+        w.click(0usize, cx);
+        w.input("Closing", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("draft-actions", cx);
+        w.click(3usize, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("draft-actions", cx);
+        w.click(2usize, cx);
+        assert_eq!(view.read(cx).current, 1);
+        w.input(" more", cx);
+        w.click(("draft", 0usize), cx);
+        w.input("Two", cx);
+        w.click("preview", cx);
+    })
+    .unwrap();
+    let post = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(
+        post.article().unwrap(),
+        "# Tide\n\nTwo\n\n## Closing\n\nOne more\n"
+    );
+}
+
+#[gpui_kit::test]
+fn shot_notes_follow_the_beat_and_stay_out_of_narration(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let script = Project::create(
+        tmp.path(),
+        "Tide",
+        super::Kind::YoutubeScript,
+        "First\nSecond",
+        None,
+    )
+    .unwrap();
+    let (handle, _) = editor(cx, Some(script), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("draft", 1usize), cx);
+        w.input("Waves", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("draft-actions", cx);
+        w.click(3usize, cx);
+        w.render_frame(cx);
+        w.input("Wide shot", cx);
+        w.click("save-research", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("draft-actions", cx);
+        w.click(1usize, cx);
+    })
+    .unwrap();
+    let script = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(script.drafts[0].shot_notes.as_deref(), Some("Wide shot"));
+    assert_eq!(script.publication(None).unwrap(), "Waves");
+    assert!(script.shooting_copy().unwrap().contains("Wide shot"));
+}

@@ -9,6 +9,15 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 pub(crate) mod research;
 
+#[derive(Clone, Copy)]
+pub enum DraftEdit<'a> {
+    Rename(&'a str),
+    MoveUp,
+    MoveDown,
+    ToggleHeading,
+    ShotNotes(&'a str),
+}
+
 const MARKER: &str = ".lumen-desktop";
 
 fn id() -> String {
@@ -196,7 +205,7 @@ impl Project {
         Ok((original, book))
     }
 
-    pub fn add_draft(&mut self, title: &str) -> io::Result<usize> {
+    fn valid_title<'a>(&self, title: &'a str) -> io::Result<&'a str> {
         let title = title.trim();
         if title.is_empty() || title.contains(char::is_control) {
             return Err(invalid(match self.kind {
@@ -205,19 +214,31 @@ impl Project {
                 Kind::YoutubeScript => "Enter a beat title.",
             }));
         }
-        let _guard = self.lock()?;
-        let (original, mut book) = self.current_manifest()?;
+        Ok(title)
+    }
+
+    fn checked_outline(&self) -> io::Result<(String, Value)> {
+        let (original, book) = self.current_manifest()?;
         if (self.kind == Kind::BlogPost && book["projectKind"] != "blogPost")
             || (self.kind == Kind::YoutubeScript && book["projectKind"] != "youtubeScript")
         {
             return Err(stale());
         }
-        let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
+        let chapters = book["chapters"].as_array().ok_or_else(stale)?;
+        if self.kind != Kind::Book && chapters.len() != 1 {
+            return Err(stale());
+        }
         let mut drafts = self.drafts.iter();
         for item in chapters.iter() {
-            for sheet in item["sheets"].as_array().ok_or_else(stale)? {
+            let sheets = item["sheets"]
+                .as_array()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(stale)?;
+            for sheet in sheets {
                 let draft = drafts.next().ok_or_else(stale)?;
                 if !matches_id(sheet, draft.id)
+                    || sheet["file"].as_str().and_then(|s| Uuid::parse_str(s).ok())
+                        != Some(draft.file)
                     || !matches_id(item, draft.chapter_id)
                     || item["title"] != draft.chapter
                     || sheet["title"] != draft.title
@@ -229,6 +250,104 @@ impl Project {
         if drafts.next().is_some() {
             return Err(stale());
         }
+        Ok((original, book))
+    }
+
+    pub fn edit_draft(&mut self, index: usize, edit: DraftEdit<'_>) -> io::Result<usize> {
+        let _guard = self.lock()?;
+        let (original, mut book) = self.checked_outline()?;
+        let draft = self.drafts.get(index).ok_or_else(stale)?;
+        let is_book = self.kind == Kind::Book;
+        let (items, at) = if is_book {
+            let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
+            let at = chapters
+                .iter()
+                .position(|c| matches_id(c, draft.chapter_id))
+                .ok_or_else(stale)?;
+            (chapters, at)
+        } else {
+            (
+                book["chapters"][0]["sheets"]
+                    .as_array_mut()
+                    .ok_or_else(stale)?,
+                index,
+            )
+        };
+        let item = items.get_mut(at).ok_or_else(stale)?;
+        match edit {
+            DraftEdit::Rename(title) => {
+                let title = self.valid_title(title)?;
+                item["title"] = json!(title);
+                replace_manifest(&self.root, &original, &book)?;
+                if is_book {
+                    let id = draft.chapter_id;
+                    for d in self.drafts.iter_mut().filter(|d| d.chapter_id == id) {
+                        d.chapter = title.into();
+                    }
+                } else {
+                    self.drafts[index].title = title.into();
+                }
+            }
+            DraftEdit::MoveUp | DraftEdit::MoveDown => {
+                let up = matches!(edit, DraftEdit::MoveUp);
+                let to = if up {
+                    at.checked_sub(1).ok_or_else(stale)?
+                } else {
+                    at + 1
+                };
+                let neighbor = items.get(to).ok_or_else(stale)?;
+                let size = |item: &Value| {
+                    if is_book {
+                        item["sheets"].as_array().map_or(0, Vec::len)
+                    } else {
+                        1
+                    }
+                };
+                let distance = size(neighbor);
+                let count = size(&items[at]);
+                let start = if is_book {
+                    self.drafts
+                        .iter()
+                        .position(|d| d.chapter_id == draft.chapter_id)
+                        .ok_or_else(stale)?
+                } else {
+                    index
+                };
+                items.swap(at, to);
+                replace_manifest(&self.root, &original, &book)?;
+                if up {
+                    self.drafts[start - distance..start + count].rotate_right(count);
+                    return Ok(index - distance);
+                }
+                self.drafts[start..start + count + distance].rotate_left(count);
+                return Ok(index + distance);
+            }
+            DraftEdit::ToggleHeading if self.kind == Kind::BlogPost => {
+                if item["publishHeading"].as_bool().unwrap_or_default() != draft.publish_heading {
+                    return Err(stale());
+                }
+                item["publishHeading"] = json!(!draft.publish_heading);
+                replace_manifest(&self.root, &original, &book)?;
+                self.drafts[index].publish_heading = !draft.publish_heading;
+            }
+            DraftEdit::ShotNotes(notes) if self.kind == Kind::YoutubeScript => {
+                if item["shotNotes"] != json!(draft.shot_notes) {
+                    return Err(stale());
+                }
+                item["shotNotes"] = json!(notes);
+                replace_manifest(&self.root, &original, &book)?;
+                self.drafts[index].shot_notes = Some(notes.into());
+            }
+            _ => return Err(invalid("This action is unavailable for this project.")),
+        }
+        Ok(index)
+    }
+
+    pub fn add_draft(&mut self, title: &str) -> io::Result<usize> {
+        let title = self.valid_title(title)?;
+        let _guard = self.lock()?;
+        let (original, mut book) = self.checked_outline()?;
+        let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
         let folder = self.root.join("Sheets");
         if !folder.symlink_metadata()?.is_dir() {
             return Err(stale());
@@ -396,6 +515,33 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chapter_moves_preserve_sheets_and_reject_stale_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut p =
+            Project::create(tmp.path(), "Book", Kind::Book, "One\nTwo\nThree", None).unwrap();
+        let (original, mut book) = p.current_manifest().unwrap();
+        let mut last = book["chapters"].as_array_mut().unwrap().pop().unwrap();
+        book["chapters"][1]["sheets"]
+            .as_array_mut()
+            .unwrap()
+            .push(last["sheets"][0].take());
+        replace_manifest(p.root(), &original, &book).unwrap();
+        p = Project::open(p.root()).unwrap();
+        let mut stale = Project::open(p.root()).unwrap();
+        let id = p.drafts[2].id;
+        assert!(p.edit_draft(0, DraftEdit::MoveUp).is_err());
+        assert!(p.edit_draft(1, DraftEdit::Rename(" ")).is_err());
+        p.edit_draft(2, DraftEdit::Rename("Last")).unwrap();
+        assert_eq!(p.edit_draft(2, DraftEdit::MoveUp).unwrap(), 1);
+        assert!(stale.edit_draft(0, DraftEdit::MoveDown).is_err());
+        let mut again = Project::open(p.root()).unwrap();
+        assert_eq!(again.drafts[0].chapter, "Last");
+        assert_eq!(again.drafts[1].id, id);
+        assert_eq!(again.edit_draft(1, DraftEdit::MoveDown).unwrap(), 2);
+        assert_eq!(again.drafts[2].id, id);
+    }
+
     #[test]
     fn create_save_and_reopen_all_formats() {
         let tmp = tempfile::tempdir().unwrap();

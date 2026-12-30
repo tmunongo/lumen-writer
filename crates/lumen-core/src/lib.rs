@@ -4,6 +4,7 @@ pub mod format;
 pub mod prose;
 mod publication;
 mod storage;
+pub use storage::DraftEdit;
 pub use storage::research::{Source, SourceDetails};
 
 use serde::Deserialize;

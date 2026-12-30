@@ -433,6 +433,13 @@ impl Editor {
 
     fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
         let (title, field, cancel, submit, label) = match form.action {
+            SidebarAction::Rename => (
+                "Rename",
+                "draft-title",
+                "cancel-rename",
+                "save-rename",
+                "Save",
+            ),
             SidebarAction::Draft(Kind::Book) => (
                 "New chapter",
                 "chapter-title",
@@ -619,16 +626,25 @@ impl Editor {
             } else {
                 label
             };
-            list = list.child(
-                choice(
-                    ("draft", index),
-                    Glyph::FileText,
-                    label,
-                    index == self.current,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, w, cx| this.navigate(index, w, cx))),
-            );
+            let button = choice(
+                ("draft", index),
+                Glyph::FileText,
+                label,
+                index == self.current,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, w, cx| this.navigate(index, w, cx)));
+            if index == self.current && project.writable() && self.sidebar_form.is_none() {
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(div().flex_1().min_w_0().child(button))
+                        .child(self.draft_menu(project, cx)),
+                );
+            } else {
+                list = list.child(button);
+            }
         }
         let action = SidebarAction::Draft(project.kind);
         let (kind, id, label, description) = match project.kind {
@@ -694,9 +710,9 @@ impl Editor {
                     }),
             )
             .when_some(
-                self.sidebar_form
-                    .as_ref()
-                    .filter(|f| matches!(f.action, SidebarAction::Draft(_))),
+                self.sidebar_form.as_ref().filter(|f| {
+                    matches!(f.action, SidebarAction::Draft(_) | SidebarAction::Rename)
+                }),
                 |rail, f| rail.child(self.form_view(f, cx)),
             )
             .child(list)
@@ -712,6 +728,80 @@ impl Editor {
                     rail.child(self.goals(project, cx))
                 }
                 None => rail,
+            })
+    }
+
+    fn draft_menu(&self, project: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let editor = cx.entity();
+        let kind = project.kind;
+        let current = &project.drafts[self.current];
+        let heading = current.publish_heading;
+        let first = self.current == 0
+            || kind == Kind::Book && current.chapter_id == project.drafts[0].chapter_id;
+        let last = self.current + 1 == project.drafts.len()
+            || kind == Kind::Book
+                && current.chapter_id == project.drafts.last().unwrap().chapter_id;
+        Button::new("draft-actions")
+            .ghost()
+            .small()
+            .label("…")
+            .accessibility_label("Draft actions")
+            .dropdown_menu(move |mut menu, _, _| {
+                let rename = editor.clone();
+                menu = menu.min_w(px(205.)).item(
+                    PopupMenuItem::new(if kind == Kind::Book {
+                        "Rename chapter"
+                    } else {
+                        "Rename"
+                    })
+                    .on_click(move |_, w, cx| {
+                        rename.update(cx, |view, cx| view.open_form(SidebarAction::Rename, w, cx))
+                    }),
+                );
+                for (label, edit, disabled) in [
+                    ("Move up", DraftEdit::MoveUp, first),
+                    ("Move down", DraftEdit::MoveDown, last),
+                    ("Publish as subheading", DraftEdit::ToggleHeading, false),
+                ] {
+                    if matches!(edit, DraftEdit::ToggleHeading) && kind != Kind::BlogPost {
+                        continue;
+                    }
+                    let editor = editor.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label)
+                            .disabled(disabled)
+                            .checked(matches!(edit, DraftEdit::ToggleHeading) && heading)
+                            .on_click(move |_, w, cx| {
+                                editor.update(cx, |view, cx| {
+                                    if !view.flush(cx) {
+                                        return;
+                                    }
+                                    let Some(project) = &mut view.project else {
+                                        return;
+                                    };
+                                    match project.edit_draft(view.current, edit) {
+                                        Ok(index) => {
+                                            view.current = index;
+                                            view.show_draft(index, false, w, cx);
+                                        }
+                                        Err(e) => {
+                                            view.error = Some(e.to_string());
+                                            cx.notify();
+                                        }
+                                    }
+                                })
+                            }),
+                    );
+                }
+                if kind == Kind::YoutubeScript {
+                    let editor = editor.clone();
+                    menu = menu.item(PopupMenuItem::new("Shot notes").on_click(move |_, w, cx| {
+                        editor.update(cx, |view, cx| {
+                            view.research_dialog(research::Edit::Note, w, cx)
+                        })
+                    }));
+                }
+                menu
             })
     }
 

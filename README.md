@@ -2,7 +2,7 @@
 
 Lumen is a local-first writing app for books, blog posts and YouTube scripts. Start with an outline, write one section at a time, then preview and export the whole piece. Drafts live in your project folder as Markdown files.
 
-This branch contains the **Rust desktop preview** for macOS, Windows and Linux. The [native Swift app for macOS 15 and later](docs/macos.md) is still available, with its own build instructions and writing guide.
+Lumen is built with Rust and GPUI for macOS, Windows and Linux. The last Swift-only version is preserved on [archive/swift](https://github.com/tmunongo/lumen-writer/tree/archive/swift).
 
 ![Lumen desktop showing a book draft, chapter list, word goals and a cited source in the research panel](docs/desktop.png)
 
@@ -19,6 +19,8 @@ Choose **Try an unsaved sample** to explore the editor. To save your work, pick 
 **Use local test projects.** The preview autosaves projects created in its wizard. Existing Swift projects open read-only. Keep a backup of the whole folder and avoid editing the same folder in both apps. The preview lacks iCloud coordination. If a draft changes on disk, look for `Recovered draft - <id>.md` in the project folder before reopening.
 
 ## Write and export
+
+Use the **…** menu on the selected chapter, section or beat to rename it or move it up or down. For blog posts, choose **Publish as subheading** to include a section title in the article. For scripts, choose **Shot notes** to add cues to the shooting copy.
 
 Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Set separate word goals for the project and the current draft. Open **Preview** to review the text before exporting.
 
