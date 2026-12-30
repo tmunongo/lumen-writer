@@ -162,7 +162,8 @@ impl Editor {
     }
 
     pub(super) fn check_changes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.history.is_some()
+        if w.has_active_dialog(cx)
+            || self.history.is_some()
             || self.preview.is_some()
             || self.wizard.is_some()
             || self.field.read(cx).is_composing()

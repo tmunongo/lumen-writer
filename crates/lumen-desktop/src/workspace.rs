@@ -243,11 +243,10 @@ impl Editor {
                     cx.notify();
                     return;
                 }
-                self.comments = std::mem::take(&mut project.comments);
                 self.positions.clear();
                 self.current = 0;
                 self.project = Some(project);
-                self.research = false;
+                self.research = None;
                 self.draft_scroll = ScrollHandle::new();
                 self.wizard = None;
                 self.markup = false;
@@ -432,6 +431,9 @@ impl Editor {
     }
 
     pub(super) fn keys(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if w.has_active_dialog(cx) {
+            return;
+        }
         let key = &event.keystroke;
         let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
         let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
@@ -459,14 +461,15 @@ impl Editor {
             (false, "escape") if self.sidebar_form.is_some() => self.finish_form(false, w, cx),
             (_, "enter") if editing_form => self.finish_form(true, w, cx),
             _ if editing_form => return,
+            (true, "m") if key.modifiers.shift && !searching => {
+                self.research_dialog(research::Edit::Comment(None), w, cx)
+            }
             (_, "r")
-                if key.modifiers.alt
-                    && key.modifiers.secondary(cx)
-                    && self.project.as_ref().is_some_and(|p| p.kind == Kind::Book) =>
+                if key.modifiers.alt && key.modifiers.secondary(cx) && self.project.is_some() =>
             {
                 self.toggle_research(w, cx)
             }
-            (false, "escape") if self.research && !self.focus && !searching => {
+            (false, "escape") if self.research.is_some() && !self.focus && !searching => {
                 self.toggle_research(w, cx)
             }
             (true, "p") if self.project.is_some() => {

@@ -89,14 +89,20 @@ impl Visual {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 pub struct Comment {
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
     pub comment: String,
     pub anchor: Anchor,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 pub struct Anchor {
+    #[serde(default, rename = "repeatedAtCapture")]
+    repeated: bool,
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
     #[serde(rename = "sheetID")]
     pub sheet_id: Uuid,
     pub before: String,
@@ -105,18 +111,40 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    // shortcut: exact context only, add moved-passage matching before enabling comment editing.
     pub fn locate(&self, text: &str) -> Option<std::ops::Range<usize>> {
-        if self.quote.is_empty() {
-            return None;
+        let first = self.quote.chars().next()?;
+        let mut offset = 0;
+        let mut best = None;
+        let mut high = 0;
+        let mut tied = false;
+        while let Some(relative) = text[offset..].find(&self.quote) {
+            let start = offset + relative;
+            // Overlapping quotations also count when deciding whether a match is unique.
+            offset = start + first.len_utf8();
+            let end = start + self.quote.len();
+            let score = self
+                .before
+                .chars()
+                .rev()
+                .zip(text[..start].chars().rev())
+                .take_while(|(a, b)| a == b)
+                .count()
+                + self
+                    .after
+                    .chars()
+                    .zip(text[end..].chars())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+            if best.is_none() || score > high {
+                best = Some(start..end);
+                high = score;
+                tied = false;
+            } else if score == high {
+                tied = true;
+            }
         }
-        let context = format!("{}{}{}", self.before, self.quote, self.after);
-        let offset = text.find(&context)?;
-        if text.rfind(&context) != Some(offset) {
-            return None;
-        }
-        let start = offset + self.before.len();
-        Some(start..start + self.quote.len())
+        let threshold = (self.before.chars().count() + self.after.chars().count()).min(6);
+        best.filter(|_| !tied && (!self.repeated || high >= threshold))
     }
 }
 
@@ -323,13 +351,14 @@ impl Project {
         }
         let mut blocks = vec![format!("# {}", self.title)];
         for draft in &self.drafts {
-            if draft.text.trim().is_empty() {
+            let body = prose::SOURCE.replace_all(&draft.text, "");
+            if body.trim().is_empty() {
                 continue;
             }
             if draft.publish_heading {
                 blocks.push(format!("## {}", draft.title));
             }
-            blocks.push(draft.text.clone());
+            blocks.push(body.into_owned());
         }
         Some(blocks.join("\n\n") + "\n")
     }

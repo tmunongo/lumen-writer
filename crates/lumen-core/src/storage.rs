@@ -7,6 +7,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
+mod comments;
 pub(crate) mod research;
 
 #[derive(Clone, Copy)]

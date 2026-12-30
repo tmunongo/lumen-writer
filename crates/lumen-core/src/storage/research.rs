@@ -44,27 +44,10 @@ impl Source {
 }
 
 impl Project {
-    fn research_chapter(&self, book: &Value, index: usize) -> io::Result<Uuid> {
-        let draft = self.drafts.get(index).ok_or_else(stale)?;
-        if self.kind != Kind::Book
-            || !book["chapters"].as_array().is_some_and(|chapters| {
-                chapters.iter().any(|c| {
-                    matches_id(c, draft.chapter_id)
-                        && c["sheets"]
-                            .as_array()
-                            .is_some_and(|s| s.iter().any(|v| matches_id(v, draft.id)))
-                })
-            })
-        {
-            return Err(stale());
-        }
-        Ok(draft.chapter_id)
-    }
-
     pub fn save_note(&mut self, index: usize, text: &str) -> io::Result<()> {
         let _guard = self.lock()?;
-        let (_, book) = self.current_manifest()?;
-        let chapter = self.research_chapter(&book, index)?;
+        self.checked_outline()?;
+        let chapter = self.drafts.get(index).ok_or_else(stale)?.chapter_id;
         let folder = self.root.join("Notes");
         if !folder.try_exists()? && self.notes.is_empty() {
             fs::create_dir(&folder)?;
@@ -79,7 +62,7 @@ impl Project {
         if let Some(old) = self.notes.get(&chapter) {
             if !path.symlink_metadata()?.is_file() || read(&path)? != *old {
                 return Err(invalid(
-                    "Chapter notes changed on disk. Copy your edits before reopening.",
+                    "Notes changed on disk. Copy your edits before reopening.",
                 ));
             }
             pending.persist(&path)?;
@@ -94,6 +77,15 @@ impl Project {
         let captures = crate::prose::SOURCE.captures(marker)?;
         let id = Uuid::parse_str(&captures[2]).ok()?;
         self.sources.iter().position(|source| source.id == id)
+    }
+
+    pub fn references<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> impl Iterator<Item = (usize, std::ops::Range<usize>)> + 'a {
+        crate::prose::SOURCE
+            .find_iter(text)
+            .filter_map(|m| Some((self.source_for_marker(m.as_str())?, m.range())))
     }
 
     pub fn source_marker(&self, source: usize) -> Option<String> {
@@ -139,8 +131,8 @@ impl Project {
         edit: Option<(SourceDetails, &str)>,
     ) -> io::Result<()> {
         let _guard = self.lock()?;
-        let (original, mut book) = self.current_manifest()?;
-        let chapter = self.research_chapter(&book, draft)?;
+        let (original, mut book) = self.checked_outline()?;
+        let chapter = self.drafts.get(draft).ok_or_else(stale)?.chapter_id;
         if book["sources"].is_null() {
             book["sources"] = json!([]);
         }

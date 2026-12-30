@@ -63,7 +63,7 @@ pub struct Editor {
     markup: bool,
     preview: Option<preview::Preview>,
     focus: bool,
-    research: bool,
+    research: Option<research::Panel>,
     words: usize,
     wizard: Option<workspace::Wizard>,
     draft_scroll: ScrollHandle,
@@ -94,13 +94,12 @@ impl Editor {
             .as_mut()
             .and_then(|p| history::attach(p).err())
             .map(|e| e.to_string());
-        let comments = match &mut project {
-            Some(p) => std::mem::take(&mut p.comments),
+        let comments = match &project {
             None if sample == SAMPLE => {
                 serde_json::from_str(include_str!("../../../fixtures/Book/Revision Notes.json"))
                     .expect("valid sample comments")
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         };
         let text = project
             .as_ref()
@@ -122,7 +121,7 @@ impl Editor {
             if matches!(event, InputEvent::Focus | InputEvent::Change)
                 && w.viewport_size().width < px(RESEARCH_BREAKPOINT)
             {
-                this.research = false;
+                this.research = None;
             }
             if matches!(event, InputEvent::PressEnter { .. })
                 && let Some(index) = this.results(cx).first()
@@ -182,7 +181,7 @@ impl Editor {
             markup: false,
             preview: None,
             focus: false,
-            research: false,
+            research: None,
             words: 0,
         };
         view.watch_project(window, cx);
@@ -242,7 +241,11 @@ impl Editor {
                 }
                 styles.push(TextDecoration::new(range, highlight));
             }
-            for note in &self.comments {
+            for note in self
+                .project
+                .as_ref()
+                .map_or(&self.comments, |p| &p.comments)
+            {
                 let anchor = &note.anchor;
                 if self
                     .project

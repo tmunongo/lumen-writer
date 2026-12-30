@@ -1025,6 +1025,12 @@ fn shot_notes_follow_the_beat_and_stay_out_of_narration(cx: &mut TestAppContext)
         w.render_frame(cx);
         w.input("Wide shot", cx);
         w.click("save-research", cx);
+        w.click("research", cx);
+        w.click("edit-note", cx);
+        w.render_frame(cx);
+        w.input("Private background", cx);
+        w.click("save-research", cx);
+        w.click("close-research", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1037,7 +1043,13 @@ fn shot_notes_follow_the_beat_and_stay_out_of_narration(cx: &mut TestAppContext)
     let script = Project::open(&tmp.path().join("Tide")).unwrap();
     assert_eq!(script.drafts[0].shot_notes.as_deref(), Some("Wide shot"));
     assert_eq!(script.publication(None).unwrap(), "Waves");
-    assert!(script.shooting_copy().unwrap().contains("Wide shot"));
+    assert_eq!(
+        script.notes[&script.drafts[0].chapter_id],
+        "Private background"
+    );
+    let copy = script.shooting_copy().unwrap();
+    assert!(copy.contains("Wide shot"));
+    assert!(!copy.contains("Private background"));
 }
 
 #[gpui_kit::test]
@@ -1073,4 +1085,80 @@ fn history_can_restore_a_passage_and_leave_the_other_change_intact(cx: &mut Test
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn post_comments_and_sources_jump_back_to_the_passage(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(
+        tmp.path(),
+        "Post",
+        super::Kind::BlogPost,
+        "Start\nEnd",
+        None,
+    )
+    .unwrap();
+    p.keep_source(
+        0,
+        None,
+        lumen_core::SourceDetails {
+            title: "Atlas".into(),
+            ..Default::default()
+        },
+        "Private",
+    )
+    .unwrap();
+    let marker = p.source_marker(0).unwrap();
+    p.save_draft(0, &format!("Sea{marker}")).unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("research", cx);
+        w.click("comments", cx);
+        view.read(cx)
+            .field
+            .clone()
+            .update(cx, |v, cx| v.set_selected_range(0..3, cx));
+        w.render_frame(cx);
+        w.click("add-comment", cx);
+        w.render_frame(cx);
+        w.input("Check this", cx);
+        w.click("save-research", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let open = || Project::open(&tmp.path().join("Post")).unwrap();
+    assert_eq!(open().comments[0].comment, "Check this");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("next", cx);
+        assert_eq!(view.read(cx).current, 1);
+        w.click(("jump-comment", 0usize), cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).selected_value().as_ref(),
+            "Sea"
+        );
+        w.click(("edit-comment", 0usize), cx);
+        w.render_frame(cx);
+        w.input("!", cx);
+        w.click("save-research", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(open().comments[0].comment.contains('!'));
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("resolve-comment", 0usize), cx);
+        w.click("save-research", cx);
+        w.click("next", cx);
+        w.click("sources", cx);
+        w.click(("reference", 0usize), cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).selected_value().as_ref(),
+            marker
+        );
+    })
+    .unwrap();
+    assert!(open().comments.is_empty());
+    assert_eq!(open().drafts[0].text, format!("Sea{marker}"));
 }

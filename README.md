@@ -38,13 +38,15 @@ If two devices changed a draft, look for **Review** in the sidebar. Lumen protec
 2. **Use passage** takes the wording from either pane. Edit **Result** directly to combine the two. **Back to writing** saves the unfinished comparison on this device.
 3. **Save resolution** publishes the result to the draft. **Keep both** keeps the current draft and saves the alternative as a separate `Recovered draft - <id>.md` file in the project folder. If the file changes again, reopen history to review the new version.
 
-**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. History covers draft text. Back up the whole folder to protect notes, sources, structure and images.
+**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. History covers draft text. Back up the whole folder to protect notes, comments, sources, structure and images.
 
 ## Write and export
 
 Use the **…** menu on the selected chapter, section or beat to rename it or move it up or down. For blog posts, choose **Publish as subheading** to include a section title in the article. For scripts, choose **Shot notes** to add cues to the shooting copy.
 
 Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Set separate word goals for the project and the current draft. Open **Preview** to review the text before exporting.
+
+Open **Research** to keep notes, comment on selected text, or find every use of a source. Books have chapter notes and publish citations. Posts and scripts share notes across the project and keep references out of exports. Comments stay private in every format. Anyone with the project folder can read this material.
 
 | Project | Writing workflow | Export |
 | --- | --- | --- |

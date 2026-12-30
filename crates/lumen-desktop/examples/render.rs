@@ -81,6 +81,10 @@ fn main() {
                             &book.source_marker(0).unwrap(),
                         );
                         book.save_draft(0, &text).unwrap();
+                        if name=="writing" {
+                            let note=&sample.comments[0];
+                            book.add_comment(0,note.anchor.locate(&text).unwrap(),&note.comment).unwrap();
+                        }
                         book.enable_history(&tmp.path().join("history-data")).unwrap();
                         if name.starts_with("history"){
                             book.save_draft(0,"The harbour was quiet.\n\nShe waited until sunrise before boarding the ferry.").unwrap();
@@ -245,6 +249,19 @@ fn main() {
                     .unwrap()
                     .save(path.join(format!("research-{name}.png")))
                     .unwrap();
+                if name == "writing" {
+                    for tab in ["comments", "sources"] {
+                        cx.update_window(handle, |_, w, cx| {
+                            w.click(tab, cx);
+                            w.render_frame(cx);
+                        })
+                        .unwrap();
+                        cx.capture_screenshot(handle)
+                            .unwrap()
+                            .save(path.join(format!("{tab}.png")))
+                            .unwrap();
+                    }
+                }
                 if name == "chapter" {
                     cx.update_window(handle, |_, w, cx| {
                         cx.set_reduce_motion(true);

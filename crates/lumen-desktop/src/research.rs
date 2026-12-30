@@ -1,14 +1,24 @@
 use super::*;
-use gpui::component::{WindowExt, input::Input};
+use gpui::component::{Disableable, Selectable, WindowExt, input::Input};
 use lumen_core::SourceDetails;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Panel {
+    Notes,
+    Comments,
+    Sources,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Edit {
     Note,
+    Shot,
+    Comment(Option<usize>),
+    Resolve(usize),
     Source(Option<usize>),
     Detach(usize),
 }
@@ -23,7 +33,7 @@ impl Editor {
         if event.token().id() != "source" {
             return;
         }
-        let Some(project) = self.project.as_ref().filter(|p| p.kind == Kind::Book) else {
+        let Some(project) = self.project.as_ref() else {
             return;
         };
         let Some(index) = project.source_for_marker(event.token().text()) else {
@@ -36,18 +46,18 @@ impl Editor {
                 .update(cx, |field, cx| position.restore(field, cx));
         }
         self.cited_source = Some(index);
-        self.research = true;
+        self.research = Some(Panel::Notes);
         self.focus = false;
         self.field.update(cx, |field, cx| field.focus(w, cx));
         cx.notify();
     }
 
     pub(super) fn toggle_research(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.project.as_ref().is_none_or(|p| p.kind != Kind::Book) {
+        if self.project.is_none() {
             return;
         }
         self.cited_source = None;
-        self.research = !self.research || self.focus;
+        self.research = (self.research.is_none() || self.focus).then_some(Panel::Notes);
         self.focus = false;
         self.field.update(cx, |input, cx| input.focus(w, cx));
         cx.notify();
@@ -77,17 +87,108 @@ impl Editor {
 
     pub(super) fn research_panel(&self, p: &Project, cx: &mut Context<Self>) -> Div {
         let chapter = &p.drafts[self.current];
+        let book = p.kind == Kind::Book;
+        let mut tabs = div().flex().gap_1().mt_2();
+        for (id, label, panel) in [
+            ("notes", "Notes", Panel::Notes),
+            ("comments", "Comments", Panel::Comments),
+            ("sources", "Sources", Panel::Sources),
+        ] {
+            tabs = tabs.child(
+                Button::new(id)
+                    .small()
+                    .ghost()
+                    .label(label)
+                    .selected(self.research == Some(panel) && self.cited_source.is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.research = Some(panel);
+                        this.cited_source = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        let muted = cx.theme().muted_foreground;
+        let line = cx.theme().border;
+
+        div()
+            .flex()
+            .flex_col()
+            .w(px(300.))
+            .flex_shrink_0()
+            .bg(cx.theme().background)
+            .border_l_1()
+            .border_color(line)
+            .child(
+                div()
+                    .p_4()
+                    .border_b_1()
+                    .border_color(line)
+                    .child(
+                        heading("Research").child(
+                            Button::new("close-research")
+                                .small()
+                                .ghost()
+                                .label("Done")
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.toggle_research(w, cx)),
+                                ),
+                        ),
+                    )
+                    .child(div().text_xs().truncate().text_color(muted).child(if book {
+                        chapter.chapter.clone()
+                    } else {
+                        "Private · Excluded from exports".to_string()
+                    }))
+                    .child(tabs),
+            )
+            .child(if self.research == Some(Panel::Comments) {
+                self.comments_panel(p, cx).into_any_element()
+            } else if self.research == Some(Panel::Sources) {
+                self.sources_panel(p, cx).into_any_element()
+            } else if let Some(index) = self.cited_source
+                && let Some(source) = p.sources.get(index)
+            {
+                div()
+                    .id(("cited-source", index))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .text_sm()
+                    .child(source.details.excerpt.clone())
+                    .when_some(source.takeaway(chapter.chapter_id), |v, reason| {
+                        v.child(div().mt_3().child(reason.to_owned()))
+                    })
+                    .child(
+                        div()
+                            .mt_3()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(source.attribution()),
+                    )
+                    .child(
+                        Button::new("all-research")
+                            .mt_4()
+                            .small()
+                            .label("All research")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cited_source = None;
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            } else {
+                self.notes_panel(p, cx).into_any_element()
+            })
+    }
+
+    fn notes_panel(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let book = p.kind == Kind::Book;
+        let chapter = &p.drafts[self.current];
         let note = p.notes.get(&chapter.chapter_id).filter(|s| !s.is_empty());
         let muted = cx.theme().muted_foreground;
         let line = cx.theme().border;
-        let heading = |text: &'static str| {
-            div().flex().items_center().justify_between().child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(text),
-            )
-        };
+
         let mut body = div()
             .id(("research-body", self.current))
             .flex_1()
@@ -95,17 +196,24 @@ impl Editor {
             .overflow_y_scroll()
             .p_4()
             .text_sm()
-            .child(heading("Chapter notes").when(p.writable(), |v| {
-                v.child(
-                    Button::new("edit-note")
-                        .small()
-                        .ghost()
-                        .label(if note.is_some() { "Edit" } else { "Add" })
-                        .on_click(
-                            cx.listener(|this, _, w, cx| this.research_dialog(Edit::Note, w, cx)),
-                        ),
-                )
-            }))
+            .child(
+                heading(if book {
+                    "Chapter notes"
+                } else {
+                    "Project notes"
+                })
+                .when(p.writable(), |v| {
+                    v.child(
+                        Button::new("edit-note")
+                            .small()
+                            .ghost()
+                            .label(if note.is_some() { "Edit" } else { "Add" })
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.research_dialog(Edit::Note, w, cx)
+                            })),
+                    )
+                }),
+            )
             .child(
                 div()
                     .mt_2()
@@ -115,20 +223,10 @@ impl Editor {
                     .when(note.is_none(), |v| v.text_color(muted))
                     .child(
                         note.cloned()
-                            .unwrap_or_else(|| "No private notes for this chapter.".into()),
+                            .unwrap_or_else(|| "No private notes yet.".into()),
                     ),
             )
-            .child(heading("Sources").mt_4().when(p.writable(), |v| {
-                v.child(
-                    Button::new("add-source")
-                        .small()
-                        .ghost()
-                        .label("Add source")
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.research_dialog(Edit::Source(None), w, cx)
-                        })),
-                )
-            }));
+            .child(self.source_heading(p, cx).mt_4());
         let mut available = Vec::new();
         for (index, source) in p.sources.iter().enumerate() {
             let Some(takeaway) = source.takeaway(chapter.chapter_id) else {
@@ -170,7 +268,12 @@ impl Editor {
                                 .child(
                                     Button::new(("cite", index))
                                         .small()
-                                        .label("Insert citation")
+                                        .disabled(self.readonly())
+                                        .label(if book {
+                                            "Insert citation"
+                                        } else {
+                                            "Add reference"
+                                        })
                                         .on_click(cx.listener(move |this, _, w, cx| {
                                             this.insert_marker(index, w, cx)
                                         })),
@@ -198,12 +301,7 @@ impl Editor {
             );
         }
         if available.len() == p.sources.len() {
-            body = body.child(
-                div()
-                    .mt_2()
-                    .text_color(muted)
-                    .child("No sources for this chapter."),
-            );
+            body = body.child(div().mt_2().text_color(muted).child("No sources attached."));
         }
         if p.writable() && !available.is_empty() {
             body = body.child(heading("Use existing source").mt_4().mb_2());
@@ -225,75 +323,7 @@ impl Editor {
                 );
             }
         }
-        div()
-            .flex()
-            .flex_col()
-            .w(px(300.))
-            .flex_shrink_0()
-            .bg(cx.theme().background)
-            .border_l_1()
-            .border_color(line)
-            .child(
-                div()
-                    .p_4()
-                    .border_b_1()
-                    .border_color(line)
-                    .child(
-                        heading("Research").child(
-                            Button::new("close-research")
-                                .small()
-                                .ghost()
-                                .label("Done")
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.toggle_research(w, cx)),
-                                ),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .truncate()
-                            .text_color(muted)
-                            .child(chapter.chapter.clone()),
-                    ),
-            )
-            .child(
-                if let Some(index) = self.cited_source
-                    && let Some(source) = p.sources.get(index)
-                {
-                    div()
-                        .id(("cited-source", index))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .p_4()
-                        .text_sm()
-                        .child(source.details.excerpt.clone())
-                        .when_some(source.takeaway(chapter.chapter_id), |v, reason| {
-                            v.child(div().mt_3().child(reason.to_owned()))
-                        })
-                        .child(
-                            div()
-                                .mt_3()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(source.attribution()),
-                        )
-                        .child(
-                            Button::new("all-research")
-                                .mt_4()
-                                .small()
-                                .label("All research")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.cited_source = None;
-                                    cx.notify();
-                                })),
-                        )
-                        .into_any_element()
-                } else {
-                    body.into_any_element()
-                },
-            )
+        body
     }
 
     pub(super) fn research_dialog(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) {
@@ -306,21 +336,49 @@ impl Editor {
         let draft = self.current;
         let chapter = p.drafts[draft].chapter_id;
         let sheet = p.drafts[draft].id;
-        let script = p.kind == Kind::YoutubeScript;
+        let book = p.kind == Kind::Book;
         let fields = match edit {
-            Edit::Note => {
-                let note = if script {
+            Edit::Note | Edit::Shot => {
+                let note = if matches!(edit, Edit::Shot) {
                     p.drafts[draft].shot_notes.clone()
                 } else {
                     p.notes.get(&chapter).cloned()
                 }
                 .unwrap_or_default();
-                Fields::Note(cx.new(|cx| {
-                    TextareaState::new(w, cx)
-                        .soft_wrap(true)
-                        .default_value(note)
-                }))
+                Fields::Text(
+                    edit,
+                    cx.new(|cx| {
+                        TextareaState::new(w, cx)
+                            .soft_wrap(true)
+                            .default_value(note)
+                    }),
+                )
             }
+            Edit::Comment(index) => {
+                let selection = self.field.read(cx).selected_range();
+                if index.is_none()
+                    && (self.readonly() || self.field.read(cx).selected_value().trim().is_empty())
+                {
+                    return;
+                }
+                self.cited_source = None;
+                self.research = Some(Panel::Comments);
+                self.focus = false;
+                cx.notify();
+                let value = index
+                    .map(|i| p.comments[i].comment.clone())
+                    .unwrap_or_default();
+                Fields::Comment(
+                    index,
+                    selection,
+                    cx.new(|cx| {
+                        TextareaState::new(w, cx)
+                            .soft_wrap(true)
+                            .default_value(value)
+                    }),
+                )
+            }
+            Edit::Resolve(i) => Fields::Resolve(i),
             Edit::Detach(i) => Fields::Detach(i),
             Edit::Source(index) => {
                 let source = index.map(|i| &p.sources[i]);
@@ -343,11 +401,15 @@ impl Editor {
             }
         };
         let (title, action) = match edit {
-            Edit::Note if script => ("Shot notes", "Save notes"),
+            Edit::Comment(None) => ("New comment", "Add comment"),
+            Edit::Comment(Some(_)) => ("Edit comment", "Save comment"),
+            Edit::Resolve(_) => ("Resolve comment?", "Resolve"),
+            Edit::Note if !book => ("Project notes", "Save notes"),
+            Edit::Shot => ("Shot notes", "Save notes"),
             Edit::Note => ("Chapter notes", "Save notes"),
             Edit::Source(None) => ("New source", "Save source"),
-            Edit::Source(Some(_)) => ("Shared source", "Save source"),
-            Edit::Detach(_) => ("Remove from chapter?", "Remove"),
+            Edit::Source(Some(_)) => ("Edit source", "Save source"),
+            Edit::Detach(_) => ("Remove source?", "Remove"),
         };
         let editor = cx.entity();
         let initial = Cell::new(true);
@@ -378,10 +440,10 @@ impl Editor {
                                     .is_some_and(|d| d.chapter_id == chapter && d.id == sheet)
                             })
                             .ok_or_else(|| {
-                                std::io::Error::other("This chapter is no longer open.")
+                                std::io::Error::other("This draft is no longer open.")
                             })?;
                         fields.save(project, draft, cx)?;
-                        cx.notify();
+                        this.refresh(cx);
                         Ok::<_, std::io::Error>(())
                     });
                     match result {
@@ -415,7 +477,9 @@ impl Editor {
 }
 
 enum Fields {
-    Note(Entity<TextareaState>),
+    Text(Edit, Entity<TextareaState>),
+    Comment(Option<usize>, std::ops::Range<usize>, Entity<TextareaState>),
+    Resolve(usize),
     Source {
         index: Option<usize>,
         info: [Entity<InputState>; 4],
@@ -428,22 +492,29 @@ enum Fields {
 impl Fields {
     fn focus(&self, w: &mut Window, cx: &mut App) {
         let handle = match self {
-            Self::Note(note) => note.focus_handle(cx),
+            Self::Text(_, note) | Self::Comment(_, _, note) => note.focus_handle(cx),
             Self::Source {
                 index: None, info, ..
             } => info[0].focus_handle(cx),
             Self::Source { takeaway, .. } => takeaway.focus_handle(cx),
-            Self::Detach(_) => return,
+            Self::Resolve(_) | Self::Detach(_) => return,
         };
         handle.focus(w, cx);
     }
 
     fn save(&self, project: &mut Project, draft: usize, cx: &App) -> std::io::Result<()> {
         match self {
-            Self::Note(note) if project.kind == Kind::YoutubeScript => project
+            Self::Text(Edit::Shot, note) => project
                 .edit_draft(draft, DraftEdit::ShotNotes(&note.read(cx).value()))
                 .map(|_| ()),
-            Self::Note(note) => project.save_note(draft, &note.read(cx).value()),
+            Self::Comment(None, range, note) => {
+                project.add_comment(draft, range.clone(), &note.read(cx).value())
+            }
+            Self::Comment(Some(i), _, note) => {
+                project.edit_comment(*i, Some(&note.read(cx).value()))
+            }
+            Self::Resolve(i) => project.edit_comment(*i, None),
+            Self::Text(_, note) => project.save_note(draft, &note.read(cx).value()),
             Self::Detach(i) => project.detach_source(draft, *i),
             Self::Source {
                 index,
@@ -469,12 +540,13 @@ impl Fields {
     fn body(&self, title: &'static str, cx: &App) -> Div {
         let mut fields = div().flex().flex_col().gap_2().text_sm();
         match self {
-            Self::Note(note) => fields.child(Textarea::new(note).aria_label(title).h(px(200.)).w_full()),
-            Self::Detach(_) => fields.child("This removes the chapter takeaway. Other chapters and existing citations keep the source."),
+            Self::Resolve(_)=>fields.child("This removes the comment and keeps the passage."),
+            Self::Text(_,note) | Self::Comment(_,_,note) => fields.child(Textarea::new(note).aria_label(title).h(px(200.)).w_full()),
+            Self::Detach(_) => fields.child("This removes the takeaway. The source stays in Sources and existing references still work."),
             Self::Source{index,info,excerpt,takeaway} => {
                 if index.is_some() {
                     fields = fields.child(div().text_xs().text_color(cx.theme().muted_foreground)
-                        .child("The source is shared. Your takeaway belongs to this chapter."));
+                        .child("Changes to source details apply everywhere in this project."));
                 }
                 let labels = [("source-title","Title"),("source-author","Author"),("source-locator","Page or location"),("source-url","Web address")];
                 for (input, (id, label)) in info.iter().zip(labels) {
@@ -489,4 +561,233 @@ impl Fields {
             }
         }
     }
+}
+
+impl Editor {
+    fn comments_panel(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let muted = cx.theme().muted_foreground;
+        let mut body = div()
+            .id("comments-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_4()
+            .text_sm();
+        if !self.readonly() {
+            body = body
+                .child(
+                    Button::new("add-comment")
+                        .small()
+                        .label("Add comment")
+                        .disabled(self.field.read(cx).selected_value().trim().is_empty())
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.research_dialog(Edit::Comment(None), w, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .mt_2()
+                        .text_xs()
+                        .text_color(muted)
+                        .child("Select a passage in the draft to comment."),
+                );
+        }
+        if p.comments.is_empty() {
+            body = body.child(div().mt_3().text_color(muted).child("No open comments."));
+        }
+        let live = self.field.read(cx).value();
+        for (i, note) in p.comments.iter().enumerate() {
+            let draft = p.drafts.iter().position(|d| d.id == note.anchor.sheet_id);
+            let found = draft.is_some_and(|j| {
+                note.anchor
+                    .locate(if j == self.current {
+                        &live
+                    } else {
+                        &p.drafts[j].text
+                    })
+                    .is_some()
+            });
+            let mut actions = div().flex().gap_1().mt_2();
+            if let Some(index) = draft
+                && found
+            {
+                actions = actions.child(
+                    Button::new(("jump-comment", i))
+                        .small()
+                        .label("Jump")
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.navigate(index, w, cx);
+                            if this.current == index
+                                && let Some(p) = &this.project
+                                && let Some(range) =
+                                    p.comments[i].anchor.locate(&this.field.read(cx).value())
+                            {
+                                this.field
+                                    .update(cx, |field, cx| field.set_selected_range(range, cx));
+                            }
+                        })),
+                );
+            }
+            if p.writable() {
+                for (id, label, edit) in [
+                    ("edit-comment", "Edit", Edit::Comment(Some(i))),
+                    ("resolve-comment", "Resolve", Edit::Resolve(i)),
+                ] {
+                    actions =
+                        actions.child(Button::new((id, i)).small().ghost().label(label).on_click(
+                            cx.listener(move |this, _, w, cx| this.research_dialog(edit, w, cx)),
+                        ));
+                }
+            }
+            body = body.child(
+                div()
+                    .mt_3()
+                    .pb_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .when_some(draft, |v, j| {
+                        v.child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(draft_label(p, j)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .mt_1()
+                            .text_color(muted)
+                            .truncate()
+                            .child(format!("“{}”", note.anchor.quote)),
+                    )
+                    .when(!found, |v| {
+                        v.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child("Passage changed or ambiguous"),
+                        )
+                    })
+                    .child(div().mt_2().child(note.comment.clone()))
+                    .child(actions),
+            );
+        }
+        body
+    }
+
+    fn source_heading(&self, p: &Project, cx: &mut Context<Self>) -> Div {
+        let book = p.kind == Kind::Book;
+        heading(if book { "Sources" } else { "Private sources" }).when(p.writable(), |v| {
+            v.child(
+                Button::new("add-source")
+                    .small()
+                    .ghost()
+                    .label("Add source")
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.research_dialog(Edit::Source(None), w, cx)
+                    })),
+            )
+        })
+    }
+
+    fn sources_panel(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut body = div()
+            .id("sources-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_4()
+            .text_sm()
+            .child(self.source_heading(p, cx).mb_3());
+        if p.sources.is_empty() {
+            return body.child("No sources yet.");
+        }
+        let live = self.field.read(cx).value();
+        let mut uses = vec![Vec::new(); p.sources.len()];
+        for (j, d) in p.drafts.iter().enumerate() {
+            let text = if j == self.current {
+                live.as_ref()
+            } else {
+                &d.text
+            };
+            for (source, range) in p.references(text) {
+                uses[source].push((j, range));
+            }
+        }
+        let mut number = 0usize;
+        for (i, refs) in uses.into_iter().enumerate() {
+            let mut card = div()
+                .pb_3()
+                .mb_3()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(format!("[{}] {}", i + 1, p.sources[i].attribution()))
+                .child(
+                    Button::new(("source-details", i))
+                        .small()
+                        .ghost()
+                        .label("View details")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.research = Some(Panel::Notes);
+                            this.cited_source = Some(i);
+                            cx.notify();
+                        })),
+                )
+                .when(refs.is_empty(), |v| {
+                    v.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("No references"),
+                    )
+                });
+            for (occurrence, (j, range)) in refs.into_iter().enumerate() {
+                card = card.child(
+                    Button::new(("reference", number))
+                        .small()
+                        .ghost()
+                        .w_full()
+                        .child(div().w_full().truncate().child(format!(
+                            "{} · Reference {}",
+                            draft_label(p, j),
+                            occurrence + 1
+                        )))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.navigate(j, w, cx);
+                            if this.current == j
+                                && let Some(p) = &this.project
+                                && let Some(marker) = this.field.read(cx).value().get(range.clone())
+                                && p.source_for_marker(marker) == Some(i)
+                            {
+                                this.field.update(cx, |field, cx| {
+                                    field.set_selected_range(range.clone(), cx)
+                                });
+                            }
+                        })),
+                );
+                number += 1;
+            }
+            body = body.child(card);
+        }
+        body
+    }
+}
+
+fn draft_label(p: &Project, index: usize) -> String {
+    let d = &p.drafts[index];
+    if p.kind == Kind::Book {
+        format!("{} · {}", d.chapter, d.title)
+    } else {
+        d.title.clone()
+    }
+}
+
+fn heading(text: &'static str) -> Div {
+    div().flex().items_center().justify_between().child(
+        div()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text),
+    )
 }

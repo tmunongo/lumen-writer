@@ -815,7 +815,7 @@ impl Editor {
                     let editor = editor.clone();
                     menu = menu.item(PopupMenuItem::new("Shot notes").on_click(move |_, w, cx| {
                         editor.update(cx, |view, cx| {
-                            view.research_dialog(research::Edit::Note, w, cx)
+                            view.research_dialog(research::Edit::Shot, w, cx)
                         })
                     }));
                 }
@@ -898,7 +898,7 @@ impl Editor {
         if let Some(page) = &self.history {
             return view.child(self.history_page(page, window, cx));
         }
-        let research = self.research && !self.focus;
+        let research = self.research.is_some() && !self.focus;
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.readonly();
         let editor = cx.weak_entity();
@@ -979,19 +979,16 @@ impl Editor {
                     })
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_markup(w, cx))),
             )
-            .when(
-                self.project.as_ref().is_some_and(|p| p.kind == Kind::Book),
-                |bar| {
-                    bar.child(
-                        Button::new("research")
-                            .small()
-                            .ghost()
-                            .selected(research)
-                            .label("Research")
-                            .on_click(cx.listener(|this, _, w, cx| this.toggle_research(w, cx))),
-                    )
-                },
-            )
+            .when(self.project.is_some(), |bar| {
+                bar.child(
+                    Button::new("research")
+                        .small()
+                        .ghost()
+                        .selected(research)
+                        .label("Research")
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_research(w, cx))),
+                )
+            })
             .child(
                 Button::new("preview")
                     .small()
