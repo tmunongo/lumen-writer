@@ -11,7 +11,8 @@ This branch contains the **Rust desktop preview** for macOS, Windows and Linux. 
 Check [GitHub Releases](https://github.com/tmunongo/lumen-writer/releases) for a build matching your operating system and processor. If none is available, [build from source](#build-from-source). The preview builds lack publisher signatures and notarization, so your operating system may warn you or block the app.
 
 - **Windows** — Run the downloaded `.exe`.
-- **macOS and Linux** — Extract the `.tar.gz` archive and run `./lumen-desktop` from the extracted directory.
+- **macOS** — Unzip the download, move `Lumen.app` to Applications and open it.
+- **Linux x86_64** — In the download directory, run `chmod +x lumen-desktop-Linux-x86_64.AppImage` and then `./lumen-desktop-Linux-x86_64.AppImage`. If FUSE is unavailable, try adding `--appimage-extract-and-run`.
 
 Choose **Try an unsaved sample** to explore the editor. To save your work, pick a project type, name the project and choose a local folder. Enter one chapter, point or beat per line, or leave the outline blank for a single draft. Select **Create Project** to start writing.
 
@@ -47,10 +48,15 @@ With [just](https://just.systems/) installed, run `just` to list the available r
 | `just check` | Check formatting, run Clippy, build, test and check for changes to fixtures. |
 | `just test-pdf` | Run the browser-backed PDF test. |
 | `just release` | Build the optimized executable in `target/release/`. |
+| `just package` | Build and package the app for the current computer in `target/release/`. |
+
+On macOS, open `target/release/Lumen.app` or share its ZIP. On Windows, use Git Bash to package the standalone EXE. On Linux x86_64, packaging uses `curl` to download a checksum-verified copy of linuxdeploy and produces an AppImage. Linux still needs working graphics drivers.
 
 ## Publish a desktop release
 
-[Desktop CI](.github/workflows/desktop.yml) builds and tests pushes and pull requests on all three operating systems. Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publish a GitHub Release. A tag such as `v0.2.0-rc.1` produces a prerelease.
+[Desktop CI](.github/workflows/desktop.yml) builds and tests pushes and pull requests on all three operating systems. To try a branch build, open [Actions](https://github.com/tmunongo/lumen-writer/actions/workflows/desktop.yml), select the push run and download your platform under **Artifacts**. Unzip the artifact to get the package. Pull requests run checks only.
+
+Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publish a GitHub Release. A tag such as `v0.2.0-rc.1` produces a prerelease.
 
 1. Check the version with `just version`. To change it, use `just bump patch` or `just set-version 0.2.0-rc.1` and commit both `Cargo.toml` and `Cargo.lock`. The version recipes require Python 3.
 2. Run `just check` on the commit you want to release.
@@ -62,4 +68,4 @@ git tag "$tag"
 git push origin "refs/tags/$tag"
 ```
 
-After all three builds pass, CI publishes the Windows executable and the macOS and Linux archives with generated release notes. Each filename includes its operating system and CPU architecture.
+After all three builds pass, CI publishes the Windows EXE, zipped macOS app and Linux AppImage with generated release notes. Each filename includes its operating system and CPU architecture.

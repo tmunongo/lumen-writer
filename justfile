@@ -16,6 +16,10 @@ build:
 release:
     cargo build --release --workspace --locked
 
+# Package the optimized app for this host in target/release.
+package: release
+    bash scripts/package-desktop
+
 fmt:
     cargo fmt --all
 

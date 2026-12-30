@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use gpui_kit::{self as gpui, *};
 use lumen_core::Project;
 use lumen_desktop::{Editor, SAMPLE};
