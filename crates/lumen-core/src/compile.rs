@@ -311,6 +311,9 @@ mod tests {
         s.sections = Sections::Scenes;
         p.save_compile_settings(&original, &s).unwrap();
         assert!(p.save_compile_settings(&original, &original).is_err());
+        let mut invalid = s.clone();
+        invalid.points = 13;
+        assert!(p.save_compile_settings(&s, &invalid).is_err());
         assert!(Project::open(p.root()).unwrap().compile_settings().unwrap() == s);
         p.drafts[1].chapter_id = p.drafts[0].chapter_id;
         p.drafts[0].text = "First".into();

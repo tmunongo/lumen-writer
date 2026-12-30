@@ -15,7 +15,7 @@ pub(super) struct Wizard {
 
 #[derive(Clone, Copy)]
 pub(super) enum SidebarAction {
-    Chapter,
+    Draft(Kind),
     Goal(Option<usize>),
 }
 
@@ -46,7 +46,7 @@ impl Editor {
     }
 
     pub(super) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.wizard.is_some() || !self.flush(cx) {
+        if self.preview.is_some() || self.wizard.is_some() || !self.flush(cx) {
             return;
         }
         let location = self
@@ -150,7 +150,9 @@ impl Editor {
         }
         let Some(project) = &self.project else { return };
         let (placeholder, value) = match action {
-            SidebarAction::Chapter => ("Chapter title", String::new()),
+            SidebarAction::Draft(Kind::Book) => ("Chapter title", String::new()),
+            SidebarAction::Draft(Kind::BlogPost) => ("Section title", String::new()),
+            SidebarAction::Draft(Kind::YoutubeScript) => ("Beat title", String::new()),
             SidebarAction::Goal(index) => {
                 let goal = index.map_or(&project.goal, |i| &project.drafts[i].goal);
                 (
@@ -185,7 +187,7 @@ impl Editor {
             let result = match form.action {
                 SidebarAction::Goal(index) => parse_goal(&value)
                     .and_then(|n| project.set_word_goal(index, n).map_err(|e| e.to_string())),
-                SidebarAction::Chapter => match project.add_chapter(&value) {
+                SidebarAction::Draft(_) => match project.add_draft(&value) {
                     Ok(index) => {
                         self.show_draft(index, true, window, cx);
                         self.draft_scroll.scroll_to_bottom();
@@ -211,12 +213,18 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A folder picker opened earlier may finish while an export is pending.
+        if self.preview.is_some() {
+            return;
+        }
         match result {
             Ok(mut project) => {
                 if !self.flush(cx) {
                     return;
                 }
                 self.comments = std::mem::take(&mut project.comments);
+                self.positions.clear();
+                self.current = 0;
                 self.project = Some(project);
                 self.research = false;
                 self.draft_scroll = ScrollHandle::new();
@@ -383,11 +391,7 @@ impl Editor {
             .as_ref()
             .is_some_and(|g| g.input.read(cx).focus_handle(cx).is_focused(w));
         match (cmd, key.key.as_str()) {
-            (true, "q") => {
-                if self.flush(cx) {
-                    cx.quit()
-                }
-            }
+            (true, "q") => self.request_quit(cx),
             (false, "escape") if self.preview.is_some() && !w.has_active_dialog(cx) => {
                 self.close_preview(w, cx)
             }

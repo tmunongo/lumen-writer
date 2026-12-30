@@ -22,13 +22,37 @@ use lumen_core::{
     prose::{Style, spans},
 };
 
+actions!(lumen, [Quit]);
+
 const RESEARCH_BREAKPOINT: f32 = 1050.;
 
 pub const SAMPLE: &str = include_str!(
     "../../../fixtures/Book/Sheets/Chapter One - ACE146D3-C400-4825-A45B-E1AF20F473FA.md"
 );
 
+struct DraftPosition {
+    selections: Vec<(std::ops::Range<usize>, bool)>,
+    scroll: Point<Pixels>,
+}
+
+impl DraftPosition {
+    fn capture(field: &TextareaState) -> Self {
+        Self {
+            selections: field.selections(),
+            scroll: field.scroll_offset(),
+        }
+    }
+
+    fn restore(self, field: &mut TextareaState, cx: &mut Context<TextareaState>) {
+        field.set_selections(self.selections, cx);
+        field.set_scroll_offset(self.scroll, cx);
+    }
+}
+
 pub struct Editor {
+    positions: std::collections::HashMap<u128, DraftPosition>,
+    before_citation: Option<DraftPosition>,
+    cited_source: Option<usize>,
     material: Option<NativeView>,
     project: Option<Project>,
     current: usize,
@@ -112,12 +136,20 @@ impl Editor {
             }
         })
         .detach();
+        let editor = cx.weak_entity();
+        App::on_action(cx, move |_: &Quit, cx| {
+            let _ = editor.update(cx, Self::request_quit);
+        });
+        // Best effort for termination requests that bypass the application menu.
         cx.on_app_quit(|this, cx| {
             this.flush(cx);
             async {}
         })
         .detach();
         let mut view = Self {
+            positions: Default::default(),
+            before_citation: None,
+            cited_source: None,
             #[cfg(target_os = "macos")]
             material: layout::window_material(window, cx),
             #[cfg(not(target_os = "macos"))]
@@ -142,6 +174,12 @@ impl Editor {
         view.refresh(cx);
         view.field.update(cx, |input, cx| input.focus(window, cx));
         view
+    }
+
+    fn request_quit(&mut self, cx: &mut Context<Self>) {
+        if self.flush(cx) {
+            cx.quit();
+        }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -255,9 +293,17 @@ impl Editor {
         self.sidebar_form = None;
         let query = self.query.read(cx).value();
         self.query.update(cx, |q, cx| q.set_value("", window, cx));
-        let Some(draft) = self.project.as_ref().and_then(|p| p.drafts.get(index)) else {
+        let Some(project) = &self.project else { return };
+        let Some(draft) = project.drafts.get(index) else {
             return;
         };
+        if self.current != index {
+            self.positions.insert(
+                project.drafts[self.current].id.as_u128(),
+                DraftPosition::capture(self.field.read(cx)),
+            );
+        }
+        self.cited_source = None;
         self.current = index;
         self.field.update(cx, |input, cx| {
             if reset {
@@ -265,6 +311,8 @@ impl Editor {
             }
             if let Some(range) = lumen_core::prose::find(&draft.text, query.trim()) {
                 input.set_selected_range(range, cx);
+            } else if reset && let Some(position) = self.positions.remove(&draft.id.as_u128()) {
+                position.restore(input, cx);
             }
             input.focus(window, cx)
         });

@@ -20,6 +20,10 @@ fn main() -> io::Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui::init(cx);
+            #[cfg(target_os = "macos")]
+            cx.set_menus([
+                Menu::new("Lumen").items([MenuItem::action("Quit Lumen", lumen_desktop::Quit)])
+            ]);
             let bounds = Bounds::centered(None, size(px(1080.), px(740.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

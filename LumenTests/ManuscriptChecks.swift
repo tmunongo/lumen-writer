@@ -45,6 +45,20 @@ enum ManuscriptChecks {
         try model.openProject(root, create: true, recordRecent: false)
         let disk = ProjectFiles(root: root)
         let project = try disk.load().0
+        do {
+            let marker = root.appending(path: ".lumen-desktop")
+            try Data(project.id.uuidString.utf8).write(to: marker)
+            defer { try? FileManager.default.removeItem(at: marker) }
+            let lock = try FileHandle(forUpdating: marker)
+            defer { try? lock.close() }
+            try expect(flock(lock.fileDescriptor, LOCK_EX | LOCK_NB) == 0, "Acquire desktop lock")
+            let sheet = disk.sheet(project.chapters[0].sheets[0])
+            do {
+                try disk.write(Data("blocked".utf8), to: sheet, replacing: Data())
+                throw CheckFailure("A desktop write must block Swift replacement")
+            } catch ManuscriptError.busy {}
+            try expect(try disk.read(sheet) == Data(), "Locked draft unchanged")
+        }
         let sheetID = project.chapters[0].sheets[0].id
         let imageURL = root.appending(path: "Icon.png")
         let pixel = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96,

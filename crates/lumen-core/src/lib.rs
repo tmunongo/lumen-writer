@@ -133,6 +133,7 @@ impl Goal {
 }
 
 pub struct Draft {
+    path: std::path::PathBuf,
     visuals: Vec<Visual>,
     pub chapter_id: Uuid,
     pub goal: Goal,
@@ -240,6 +241,7 @@ impl Project {
                 }
                 let text = read(&path)?;
                 drafts.push(Draft {
+                    path,
                     visuals,
                     chapter_id: chapter.id,
                     goal: item.writing_goal,

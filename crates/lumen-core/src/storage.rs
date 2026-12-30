@@ -27,10 +27,20 @@ pub(super) fn is_desktop_project(root: &Path, project: Uuid) -> bool {
         && read(&marker).is_ok_and(|s| s == project.to_string())
 }
 
+fn sheet_entry(title: &str, sheet: Uuid, file: Uuid) -> Value {
+    json!({
+        "title": title,
+        "id": sheet.to_string().to_uppercase(),
+        "file": file.to_string().to_uppercase()
+    })
+}
+
 fn chapter(title: &str, chapter_id: Uuid, sheet: Uuid, file: Uuid) -> Value {
-    json!({"id":chapter_id.to_string().to_uppercase(),"title":title,"sheets":[{
-        "title":"Opening","id":sheet.to_string().to_uppercase(),"file":file.to_string().to_uppercase()
-    }]})
+    json!({
+        "id": chapter_id.to_string().to_uppercase(),
+        "title": title,
+        "sheets": [sheet_entry("Opening", sheet, file)]
+    })
 }
 
 fn stale() -> io::Error {
@@ -90,14 +100,18 @@ impl Project {
         if !parent.is_absolute() || !parent.is_dir() {
             return Err(invalid("Choose an existing folder for your project."));
         }
-        let root = parent.join(name);
-        fs::create_dir(&root).map_err(|e| {
-            if e.kind() == io::ErrorKind::AlreadyExists {
-                invalid("A file or folder with this name already exists. Choose another name.")
-            } else {
-                e
-            }
-        })?;
+        let pending_root = tempfile::Builder::new()
+            .prefix(name)
+            .rand_bytes(0)
+            .tempdir_in(parent)
+            .map_err(|e| {
+                if e.kind() == io::ErrorKind::AlreadyExists {
+                    invalid("A file or folder with this name already exists. Choose another name.")
+                } else {
+                    e
+                }
+            })?;
+        let root = pending_root.path();
         let mut titles: Vec<_> = outline
             .lines()
             .map(str::trim)
@@ -128,7 +142,7 @@ impl Project {
             if kind == Kind::Book {
                 chapters.push(chapter(title, Uuid::new_v4(), Uuid::new_v4(), file));
             } else {
-                sheets.push(json!({"title":title,"id":id(),"file":name}));
+                sheets.push(sheet_entry(title, Uuid::new_v4(), file));
             }
         }
         if kind != Kind::Book {
@@ -144,11 +158,13 @@ impl Project {
         manifest["chapters"] = chapters.into();
         // Only projects created here opt in to editing. Swift ignores the marker.
         create_file(&root.join(MARKER), project.to_string().as_bytes())?;
-        let mut pending = NamedTempFile::new_in(&root)?;
+        let mut pending = NamedTempFile::new_in(root)?;
         serde_json::to_writer_pretty(&mut pending, &manifest)?;
         pending.as_file().sync_all()?;
         pending.persist_noclobber(root.join("Manuscript.json"))?;
-        Self::open(&root)
+        let project = Self::open(root)?;
+        let _ = pending_root.keep();
+        Ok(project)
     }
 
     fn lock(&self) -> io::Result<File> {
@@ -180,19 +196,32 @@ impl Project {
         Ok((original, book))
     }
 
-    pub fn add_chapter(&mut self, title: &str) -> io::Result<usize> {
+    pub fn add_draft(&mut self, title: &str) -> io::Result<usize> {
         let title = title.trim();
-        if self.kind != Kind::Book || title.is_empty() || title.contains(char::is_control) {
-            return Err(invalid("Enter a chapter title."));
+        if title.is_empty() || title.contains(char::is_control) {
+            return Err(invalid(match self.kind {
+                Kind::Book => "Enter a chapter title.",
+                Kind::BlogPost => "Enter a section title.",
+                Kind::YoutubeScript => "Enter a beat title.",
+            }));
         }
         let _guard = self.lock()?;
         let (original, mut book) = self.current_manifest()?;
+        if (self.kind == Kind::BlogPost && book["projectKind"] != "blogPost")
+            || (self.kind == Kind::YoutubeScript && book["projectKind"] != "youtubeScript")
+        {
+            return Err(stale());
+        }
         let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
         let mut drafts = self.drafts.iter();
         for item in chapters.iter() {
             for sheet in item["sheets"].as_array().ok_or_else(stale)? {
                 let draft = drafts.next().ok_or_else(stale)?;
-                if !matches_id(sheet, draft.id) || item["title"] != draft.chapter {
+                if !matches_id(sheet, draft.id)
+                    || !matches_id(item, draft.chapter_id)
+                    || item["title"] != draft.chapter
+                    || sheet["title"] != draft.title
+                {
                     return Err(stale());
                 }
             }
@@ -206,19 +235,36 @@ impl Project {
         }
         let sheet = Uuid::new_v4();
         let file = Uuid::new_v4();
-        let chapter_id = Uuid::new_v4();
-        chapters.push(chapter(title, chapter_id, sheet, file));
+        let (chapter_id, chapter_title, sheet_title) = match self.kind {
+            Kind::Book => {
+                let chapter_id = Uuid::new_v4();
+                chapters.push(chapter(title, chapter_id, sheet, file));
+                (chapter_id, title, "Opening")
+            }
+            Kind::BlogPost | Kind::YoutubeScript => {
+                let [chapter] = chapters.as_mut_slice() else {
+                    return Err(stale());
+                };
+                let first = self.drafts.first().ok_or_else(stale)?;
+                chapter["sheets"]
+                    .as_array_mut()
+                    .ok_or_else(stale)?
+                    .push(sheet_entry(title, sheet, file));
+                (first.chapter_id, first.chapter.as_str(), title)
+            }
+        };
         // Publish the sheet first so a crash can only leave an unreferenced empty file.
         let path = folder.join(format!("{}.md", file.to_string().to_uppercase()));
         create_file(&path, b"")?;
         replace_manifest(&self.root, &original, &book)?;
         self.drafts.push(super::Draft {
+            path,
             visuals: Vec::new(),
             chapter_id,
             id: sheet,
             file,
-            chapter: title.into(),
-            title: "Opening".into(),
+            chapter: chapter_title.into(),
+            title: sheet_title.into(),
             text: String::new(),
             words: 0,
             goal: Default::default(),
@@ -277,7 +323,7 @@ impl Project {
         if !folder.symlink_metadata()?.is_dir() {
             return Err(invalid("The Sheets folder was replaced."));
         }
-        let path = folder.join(format!("{}.md", draft.file.to_string().to_uppercase()));
+        let path = &draft.path;
         let mut pending = NamedTempFile::new_in(&folder)?;
         pending.write_all(text.as_bytes())?;
         pending.as_file().sync_all()?;
@@ -290,18 +336,25 @@ impl Project {
                 .any(|s| s.id == draft.id && s.file == draft.file);
         if !current
             || !path.symlink_metadata().is_ok_and(|m| m.is_file())
-            || read(&path)? != draft.text
+            || read(path)? != draft.text
         {
             let recovery: PathBuf = root.join(format!("Recovered draft - {}.md", id()));
             pending.persist_noclobber(&recovery)?;
             self.writable = false;
             return Ok(Some(recovery));
         }
-        pending.persist(&path)?;
+        pending.persist(path)?;
         draft.words = text.split_whitespace().count();
         draft.text = text.into();
         Ok(None)
     }
+}
+
+fn validate_points(points: u8) -> io::Result<()> {
+    if !matches!(points, 10 | 11 | 12 | 14 | 16 | 18) {
+        return Err(invalid("Unsupported type size in Compile.json."));
+    }
+    Ok(())
 }
 
 impl Project {
@@ -313,9 +366,7 @@ impl Project {
             Ok(m) if !m.is_file() => Err(invalid("Invalid Compile.json file.")),
             _ => {
                 let settings: crate::compile::Settings = json(&read(&path)?, "Compile.json")?;
-                if !matches!(settings.points, 10 | 11 | 12 | 14 | 16 | 18) {
-                    return Err(invalid("Unsupported type size in Compile.json."));
-                }
+                validate_points(settings.points)?;
                 Ok(settings)
             }
         }
@@ -327,6 +378,7 @@ impl Project {
         next: &crate::compile::Settings,
     ) -> io::Result<()> {
         let _guard = self.lock()?;
+        validate_points(next.points)?;
         self.current_manifest()?;
         if self.compile_settings()? != *expected {
             return Err(invalid(
@@ -362,6 +414,26 @@ mod tests {
             assert_eq!(again.drafts[1].text, "🌊 **two**");
             assert_eq!(again.drafts[1].id, p.drafts[1].id);
         }
+    }
+
+    #[test]
+    fn renamed_sheet_is_saved_in_place_and_conflicts_are_recovered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = Project::create(tmp.path(), "Draft", Kind::Book, "", None).unwrap();
+        let original = &p.drafts[0].path;
+        let renamed = original.with_file_name(format!(
+            "Opening - {}",
+            original.file_name().unwrap().to_string_lossy()
+        ));
+        fs::rename(original, &renamed).unwrap();
+        let mut reopened = Project::open(p.root()).unwrap();
+        assert!(reopened.save_draft(0, "first").unwrap().is_none());
+        assert_eq!(read(&renamed).unwrap(), "first");
+        assert!(!original.exists());
+        fs::write(&renamed, "external").unwrap();
+        let recovery = reopened.save_draft(0, "mine").unwrap().unwrap();
+        assert_eq!(read(&renamed).unwrap(), "external");
+        assert_eq!(read(&recovery).unwrap(), "mine");
     }
 
     #[test]

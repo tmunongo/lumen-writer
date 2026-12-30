@@ -172,7 +172,7 @@ fn paste_and_format_a_wrapped_selection(cx: &mut TestAppContext) {
         assert_eq!(field.read(cx).selected_value().as_ref(), body.trim_end());
         assert_eq!(
             field.read(cx).value().as_ref(),
-            format!("_{}_ ", body.trim_end())
+            format!("*{}* ", body.trim_end())
         );
     })
     .unwrap();
@@ -329,6 +329,115 @@ fn wizard_creates_searches_saves_and_reopens(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn draft_positions_and_project_switches_are_independent(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = Project::create(tmp.path(), "A", super::Kind::Book, "One\nTwo", None).unwrap();
+    let mut b = Project::create(tmp.path(), "B", super::Kind::Book, "", None).unwrap();
+    a.save_draft(0, &"Tide rises.\n".repeat(200)).unwrap();
+    a.save_draft(1, "Second").unwrap();
+    b.save_draft(0, "Original B").unwrap();
+    let (handle, view) = editor(cx, Some(a), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        let field = view.read(cx).field.clone();
+        field.update(cx, |f, cx| {
+            f.set_selected_range(120..124, cx);
+            f.set_scroll_offset(gpui::point(gpui::px(0.), gpui::px(-240.)), cx);
+        });
+        w.render_frame(cx);
+        let scroll = field.read(cx).scroll_offset();
+        assert!(scroll.y < gpui::px(0.));
+        w.click("next", cx);
+        assert_eq!(field.read(cx).selected_range(), 0..0);
+        w.click("prev", cx);
+        w.render_frame(cx);
+        assert_eq!(field.read(cx).selected_range(), 120..124);
+        assert_eq!(field.read(cx).scroll_offset(), scroll);
+        w.click("next", cx);
+        w.input("Edited A", cx);
+        view.update(cx, |v, cx| v.folder_selected(b.root().into(), false, w, cx));
+        w.render_frame(cx);
+        assert_eq!(field.read(cx).value().as_ref(), "Original B");
+        assert_eq!(field.read(cx).selected_range(), 0..0);
+        assert!(view.update(cx, |v, cx| v.flush(cx)));
+    })
+    .unwrap();
+    assert_eq!(
+        Project::open(b.root()).unwrap().drafts[0].text,
+        "Original B"
+    );
+}
+
+#[gpui_kit::test]
+fn quit_action_leaves_a_failed_save_available_for_retry(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let book = Project::create(tmp.path(), "A", super::Kind::Book, "", None).unwrap();
+    let root = book.root().to_owned();
+    let guard = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(root.join(".lumen-desktop"))
+        .unwrap();
+    guard.try_lock().unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("Keep me", cx);
+    })
+    .unwrap();
+    cx.dispatch_action(handle.into(), super::Quit);
+    cx.update_window(handle.into(), |_, w, cx| {
+        assert!(view.read(cx).dirty);
+        assert!(view.read(cx).error.is_some());
+        drop(guard);
+        w.render_frame(cx);
+        w.click("retry", cx);
+    })
+    .unwrap();
+    assert_eq!(Project::open(&root).unwrap().drafts[0].text, "Keep me");
+}
+
+#[gpui_kit::test]
+fn citation_click_uses_source_identity_and_keeps_selection(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut book = Project::create(tmp.path(), "A", super::Kind::Book, "", None).unwrap();
+    book.keep_source(
+        0,
+        None,
+        lumen_core::SourceDetails {
+            title: "Atlas".into(),
+            excerpt: "Low tide".into(),
+            ..Default::default()
+        },
+        "",
+    )
+    .unwrap();
+    let marker = book.source_marker(0).unwrap().replace("^1-", "^9-");
+    book.save_draft(0, &format!("At sea{marker}")).unwrap();
+    let (handle, view) = editor(cx, Some(book), "");
+    let pos = cx
+        .update_window(handle.into(), |_, w, cx| {
+            let field = view.read(cx).field.clone();
+            field.update(cx, |f, cx| f.set_selected_range(0..2, cx));
+            w.render_frame(cx);
+            field
+                .read(cx)
+                .range_to_bounds(&(6..6 + marker.len()))
+                .unwrap()
+                .center()
+        })
+        .unwrap();
+    gpui::VisualTestContext::from_window(handle.into(), cx).simulate_click(pos, Default::default());
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).cited_source, Some(0));
+        w.click("close-research", cx);
+        assert_eq!(view.read(cx).field.read(cx).selected_range(), 0..2);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn conflicting_edit_can_be_reopened_without_overwriting_the_other_writer(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let mut other = Project::create(tmp.path(), "Coast", super::Kind::Book, "", None).unwrap();
@@ -400,6 +509,64 @@ fn project_and_draft_goals_follow_the_active_text(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn new_script_beat_survives_reopening_and_exports_in_order(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let script = Project::create(tmp.path(), "Tide", super::Kind::YoutubeScript, "", None).unwrap();
+    let (handle, view) = editor(cx, Some(script), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("The tide rises.", cx);
+        w.click("add-beat", cx);
+        w.input("Closing shot", cx);
+        w.press("enter", cx);
+        assert_eq!(view.read(cx).current, 1);
+        w.input("The boat leaves.", cx);
+        w.click("preview", cx);
+    })
+    .unwrap();
+    let script = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(
+        script.publication(None).unwrap(),
+        "The tide rises.\n\nThe boat leaves."
+    );
+    let copy = script.shooting_copy().unwrap();
+    let (opening, closing) = copy.split_once("<h2>Closing shot</h2>").unwrap();
+    assert!(opening.contains("The tide rises."));
+    assert!(closing.contains("The boat leaves."));
+}
+
+#[gpui_kit::test]
+fn blog_section_is_appended_and_saved_in_outline_order(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let post = Project::create(tmp.path(), "Tide", super::Kind::BlogPost, "", None).unwrap();
+    let mut other = Project::open(post.root()).unwrap();
+    let (handle, view) = editor(cx, Some(post), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("First paragraph.", cx);
+        w.click("add-section", cx);
+        w.click("create-section", cx);
+        assert!(view.read(cx).sidebar_form.as_ref().unwrap().error.is_some());
+        w.click("cancel-section", cx);
+        w.click("add-section", cx);
+        w.input("  Next point  ", cx);
+        w.click("create-section", cx);
+        assert_eq!(view.read(cx).current, 1);
+        w.input("Second paragraph.", cx);
+        w.click(("draft", 0usize), cx);
+    })
+    .unwrap();
+    assert!(other.add_draft("Stale").is_err());
+    let post = Project::open(other.root()).unwrap();
+    assert_eq!(post.drafts.len(), 2);
+    assert_eq!(post.drafts[1].title, "Next point");
+    assert_eq!(
+        post.publication(None).unwrap(),
+        "# Tide\n\nFirst paragraph.\n\nSecond paragraph.\n"
+    );
+}
+
+#[gpui_kit::test]
 fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
     use gpui::test::TestQueryExt;
     let tmp = tempfile::tempdir().unwrap();
@@ -439,7 +606,7 @@ fn add_chapter_saves_current_text_and_opens_new_sheet(cx: &mut TestAppContext) {
         );
     })
     .unwrap();
-    assert!(other.add_chapter("Stale").is_err());
+    assert!(other.add_draft("Stale").is_err());
     let reopened = Project::open(other.root()).unwrap();
     assert_eq!(reopened.drafts.len(), 2);
     assert_eq!(reopened.drafts[0].text, "A first line");
@@ -667,7 +834,7 @@ fn script_export_separates_narration_and_shooting_copy(cx: &mut TestAppContext) 
     let script =
         Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Script"))
             .unwrap();
-    let (handle, _) = editor(cx, Some(script), "");
+    let (handle, view) = editor(cx, Some(script), "");
     cx.update_window(handle.into(), |_, w, cx| {
         w.render_frame(cx);
         w.click("preview", cx);
@@ -689,6 +856,18 @@ fn script_export_separates_narration_and_shooting_copy(cx: &mut TestAppContext) 
         cx.update_window(handle.into(), |_, w, cx| {
             w.click("export", cx);
             w.click(item, cx);
+            view.update(cx, |v, cx| {
+                v.folder_selected(
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Book"),
+                    false,
+                    w,
+                    cx,
+                );
+            });
+            assert_eq!(
+                view.read(cx).project.as_ref().unwrap().kind,
+                super::Kind::YoutubeScript
+            );
         })
         .unwrap();
         let path = tmp.path().join(file);
@@ -746,6 +925,12 @@ fn compile_options_follow_the_saved_book_without_editing_sheets(cx: &mut TestApp
         w.click("done-preview", cx);
         w.click("preview", cx);
         assert_eq!(view.read(cx).preview.as_ref().unwrap().text, text);
+        w.click("export", cx);
+        w.click(0usize, cx);
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some(text.as_ref())
+        );
     })
     .unwrap();
     let p = Project::open(&tmp.path().join("Coast")).unwrap();

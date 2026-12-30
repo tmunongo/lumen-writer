@@ -14,10 +14,39 @@ enum Edit {
 }
 
 impl Editor {
+    pub(super) fn open_citation(
+        &mut self,
+        event: &gpui::component::input::InlineTokenClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.token().id() != "source" {
+            return;
+        }
+        let Some(project) = self.project.as_ref().filter(|p| p.kind == Kind::Book) else {
+            return;
+        };
+        let Some(index) = project.source_for_marker(event.token().text()) else {
+            return;
+        };
+        if matches!(event.click(), ClickEvent::Mouse(_))
+            && let Some(position) = self.before_citation.take()
+        {
+            self.field
+                .update(cx, |field, cx| position.restore(field, cx));
+        }
+        self.cited_source = Some(index);
+        self.research = true;
+        self.focus = false;
+        self.field.update(cx, |field, cx| field.focus(w, cx));
+        cx.notify();
+    }
+
     pub(super) fn toggle_research(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.project.as_ref().is_none_or(|p| p.kind != Kind::Book) {
             return;
         }
+        self.cited_source = None;
         self.research = !self.research || self.focus;
         self.focus = false;
         self.field.update(cx, |input, cx| input.focus(w, cx));
@@ -225,7 +254,43 @@ impl Editor {
                             .child(chapter.chapter.clone()),
                     ),
             )
-            .child(body)
+            .child(
+                if let Some(index) = self.cited_source
+                    && let Some(source) = p.sources.get(index)
+                {
+                    div()
+                        .id(("cited-source", index))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .p_4()
+                        .text_sm()
+                        .child(source.details.excerpt.clone())
+                        .when_some(source.takeaway(chapter.chapter_id), |v, reason| {
+                            v.child(div().mt_3().child(reason.to_owned()))
+                        })
+                        .child(
+                            div()
+                                .mt_3()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(source.attribution()),
+                        )
+                        .child(
+                            Button::new("all-research")
+                                .mt_4()
+                                .small()
+                                .label("All research")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.cited_source = None;
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element()
+                } else {
+                    body.into_any_element()
+                },
+            )
     }
 
     fn research_dialog(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) {

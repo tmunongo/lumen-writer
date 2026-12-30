@@ -432,12 +432,27 @@ impl Editor {
     }
 
     fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
-        let (title, field, cancel, submit) = match form.action {
-            SidebarAction::Chapter => (
+        let (title, field, cancel, submit, label) = match form.action {
+            SidebarAction::Draft(Kind::Book) => (
                 "New chapter",
                 "chapter-title",
                 "cancel-chapter",
                 "create-chapter",
+                "Add chapter",
+            ),
+            SidebarAction::Draft(Kind::BlogPost) => (
+                "New section",
+                "section-title",
+                "cancel-section",
+                "create-section",
+                "Add section",
+            ),
+            SidebarAction::Draft(Kind::YoutubeScript) => (
+                "New beat",
+                "beat-title",
+                "cancel-beat",
+                "create-beat",
+                "Add beat",
             ),
             SidebarAction::Goal(index) => (
                 if index.is_some() {
@@ -448,9 +463,9 @@ impl Editor {
                 "target",
                 "cancel-goal",
                 "save-goal",
+                "Save",
             ),
         };
-        let chapter = matches!(form.action, SidebarAction::Chapter);
         div()
             .flex()
             .flex_col()
@@ -458,7 +473,7 @@ impl Editor {
             .p_2()
             .child(section(title))
             .child(Input::new(&form.input).id(field).aria_label(title).small())
-            .when(!chapter, |v| {
+            .when(matches!(form.action, SidebarAction::Goal(_)), |v| {
                 v.child(div().text_xs().child("Leave blank to remove the goal."))
             })
             .when_some(form.error.clone(), |d, e| {
@@ -480,7 +495,7 @@ impl Editor {
                         Button::new(submit)
                             .small()
                             .primary()
-                            .label(if chapter { "Add chapter" } else { "Save" })
+                            .label(label)
                             .on_click(cx.listener(|this, _, w, cx| this.finish_form(true, w, cx))),
                     ),
             )
@@ -615,10 +630,11 @@ impl Editor {
                 .on_click(cx.listener(move |this, _, w, cx| this.navigate(index, w, cx))),
             );
         }
-        let kind = match project.kind {
-            Kind::Book => "Manuscript",
-            Kind::BlogPost => "Outline",
-            Kind::YoutubeScript => "Beats",
+        let action = SidebarAction::Draft(project.kind);
+        let (kind, id, label, description) = match project.kind {
+            Kind::Book => ("Manuscript", "add-chapter", "Chapter", "Add chapter"),
+            Kind::BlogPost => ("Outline", "add-section", "Section", "Add section"),
+            Kind::YoutubeScript => ("Beats", "add-beat", "Beat", "Add beat"),
         };
         let heading = div()
             .flex()
@@ -661,24 +677,26 @@ impl Editor {
                     .items_center()
                     .justify_between()
                     .child(div().text_xs().text_color(accent(cx)).child(group))
-                    .when(project.kind == Kind::Book && project.writable(), |row| {
+                    .when(project.writable(), |row| {
                         row.child(
-                            Button::new("add-chapter")
+                            Button::new(id)
                                 .small()
                                 .ghost()
                                 .icon(Icon::new(Glyph::Plus))
-                                .label("Chapter")
-                                .accessibility_label("Add chapter")
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.open_form(SidebarAction::Chapter, w, cx)
-                                })),
+                                .label(label)
+                                .accessibility_label(description)
+                                .on_click(
+                                    cx.listener(move |this, _, w, cx| {
+                                        this.open_form(action, w, cx)
+                                    }),
+                                ),
                         )
                     }),
             )
             .when_some(
                 self.sidebar_form
                     .as_ref()
-                    .filter(|f| matches!(f.action, SidebarAction::Chapter)),
+                    .filter(|f| matches!(f.action, SidebarAction::Draft(_))),
                 |rail, f| rail.child(self.form_view(f, cx)),
             )
             .child(list)
@@ -765,6 +783,7 @@ impl Editor {
         let research = self.research && !self.focus;
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.project.as_ref().is_some_and(|p| !p.writable());
+        let editor = cx.weak_entity();
         let field = Textarea::new(&self.field)
             .appearance(false)
             .bordered(false)
@@ -774,10 +793,20 @@ impl Editor {
             .h(relative(1.))
             .text_size(px(18.))
             .line_height(px(30.))
-            .token(|ctx, _, cx| {
+            .on_token_click(cx.listener(Self::open_citation))
+            .token(move |ctx, _, cx| {
                 let mut element = div().h(ctx.line_height());
                 if ctx.token().id().as_ref() == "source" {
+                    let editor = editor.clone();
                     element = element
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            // GPUI selects the token before delivering its click.
+                            let _ = editor.update(cx, |this, cx| {
+                                this.before_citation =
+                                    Some(DraftPosition::capture(this.field.read(cx)));
+                            });
+                        })
                         .text_sm()
                         .text_color(cx.theme().link)
                         .child(ctx.token().label().clone());

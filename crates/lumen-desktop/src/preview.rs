@@ -344,7 +344,11 @@ impl Editor {
                 }
                 let content = if matches!(action, Export::ShootingCopy) {
                     this.read_with(cx, |editor, _| {
-                        editor.project.as_ref().unwrap().shooting_copy()
+                        editor
+                            .project
+                            .as_ref()
+                            .ok_or_else(|| std::io::Error::other("The script is no longer open."))?
+                            .shooting_copy()
                     })
                     .map_err(std::io::Error::other)??
                     .into()

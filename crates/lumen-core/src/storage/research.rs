@@ -87,6 +87,12 @@ impl Project {
         Ok(())
     }
 
+    pub fn source_for_marker(&self, marker: &str) -> Option<usize> {
+        let captures = crate::prose::SOURCE.captures(marker)?;
+        let id = Uuid::parse_str(&captures[2]).ok()?;
+        self.sources.iter().position(|source| source.id == id)
+    }
+
     pub fn source_marker(&self, source: usize) -> Option<String> {
         let id = self.sources.get(source)?.id;
         Some(format!(
@@ -183,7 +189,7 @@ mod tests {
     fn research_tracks_chapter_identity_and_ignores_stale_writes() {
         let tmp = tempfile::tempdir().unwrap();
         let mut p = Project::create(tmp.path(), "Book", Kind::Book, "Coast", Some(100)).unwrap();
-        let second = p.add_chapter("Coast").unwrap();
+        let second = p.add_draft("Coast").unwrap();
         let a = p.drafts[0].chapter_id;
         let b = p.drafts[second].chapter_id;
         let mut stale = Project::open(p.root()).unwrap();

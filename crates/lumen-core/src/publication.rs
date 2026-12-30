@@ -1,15 +1,39 @@
 use super::{Kind, Project, io, prose::SOURCE};
 
 pub(crate) fn spoken(text: &str) -> String {
-    SOURCE
-        .replace_all(text, "")
-        .split('\n')
-        .map(|line| {
-            markdown::to_mdast(line, &markdown::ParseOptions::default())
-                .map_or_else(|_| line.to_owned(), |node| node.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    use markdown::mdast::Node;
+
+    fn append(node: &Node, output: &mut String) {
+        if let Some(children) = node.children() {
+            // Markdown drops blank lines between blocks but retains their source positions.
+            let root = matches!(node, Node::Root(_));
+            let mut previous = root.then_some(1);
+            for child in children {
+                if let Some(pos) = child.position() {
+                    if let Some(end) = previous {
+                        output.extend((end..pos.start.line).map(|_| '\n'));
+                    }
+                    previous = Some(pos.end.line);
+                }
+                append(child, output);
+            }
+            if root && let (Some(end), Some(pos)) = (previous, node.position()) {
+                output.extend((end..pos.end.line).map(|_| '\n'));
+            }
+        } else if matches!(node, Node::Break(_)) {
+            output.push('\n');
+        } else {
+            output.push_str(&node.to_string());
+        }
+    }
+
+    let text = SOURCE.replace_all(text, "");
+    let Ok(root) = markdown::to_mdast(&text, &markdown::ParseOptions::default()) else {
+        return text.into_owned();
+    };
+    let mut output = String::new();
+    append(&root, &mut output);
+    output
 }
 
 impl Project {
@@ -35,6 +59,19 @@ impl Project {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn narration_keeps_breaks_and_parses_across_lines() {
+        assert_eq!(spoken("\nOne\n\nTwo\n"), "\nOne\n\nTwo\n");
+        assert_eq!(
+            spoken("**At the\nquay**  \nnow.\n\n- One\n- Two"),
+            "At the\nquay\nnow.\n\nOne\nTwo"
+        );
+        assert_eq!(
+            spoken("[See this][ref]\n\n[ref]: https://example.org"),
+            "See this\n\n"
+        );
+    }
 
     #[test]
     fn publications_match_swift_and_keep_private_material_out() {

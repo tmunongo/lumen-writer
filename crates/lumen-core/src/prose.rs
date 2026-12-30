@@ -29,7 +29,7 @@ pub(crate) static SOURCE: LazyLock<Regex> =
 // All spans address the original UTF-8 Markdown, including hidden punctuation.
 pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
     static INLINE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\*\*([^*\r\n]+)\*\*|_([^_\r\n]+)_|\*([^*\s][^*\r\n]*)\*").unwrap()
+        Regex::new(r"\*\*([^\r\n]+?)\*\*|\b_([^\r\n]+?)_\b|\*([^*\s][^*\r\n]*)\*").unwrap()
     });
     let mut spans = Vec::new();
     for capture in crate::format::BLOCK.captures_iter(text) {
@@ -47,12 +47,6 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
     }
     for capture in INLINE.captures_iter(text) {
         let full = capture.get(0).unwrap().range();
-        if capture.get(2).is_some()
-            && (text[..full.start].ends_with(char::is_alphanumeric)
-                || text[full.end..].starts_with(char::is_alphanumeric))
-        {
-            continue;
-        }
         let body = capture
             .get(1)
             .or(capture.get(2))
@@ -90,6 +84,20 @@ mod tests {
         assert!(runs.contains(&(0..2, Style::Bullet)));
         assert!(runs.contains(&(4..text.len() - 2, Style::Bold)));
         assert!(runs.contains(&(8..text.len() - 2, Style::Source("3".into()))));
+    }
+
+    #[test]
+    fn formatter_and_spans_agree_on_literal_punctuation() {
+        use crate::format::Format;
+        for (format, text, style) in [
+            (Format::Bold, "a*b", Style::Bold),
+            (Format::Italic, "a_b", Style::Italic),
+        ] {
+            let edit = format.edit(text, 0..3).unwrap();
+            assert!(spans(&edit.replacement).contains(&(edit.selection, style)));
+        }
+        assert!(spans("snake_case_word").is_empty());
+        assert!(spans("_a_b_").contains(&(1..4, Style::Italic)));
     }
 
     #[test]

@@ -71,7 +71,7 @@ impl Format {
     fn marker(self) -> &'static str {
         match self {
             Self::Bold => "**",
-            Self::Italic => "_",
+            Self::Italic => "*",
             Self::Body => "",
             Self::Heading => "# ",
             Self::Subheading => "## ",
@@ -93,8 +93,10 @@ impl Format {
             };
             return !body.is_empty()
                 && (self != Self::Italic
-                    || !(before.ends_with(char::is_alphanumeric)
-                        || after.starts_with(char::is_alphanumeric)));
+                    || (!before.ends_with('*')
+                        && !after.starts_with('*')
+                        && !body.starts_with('*')
+                        && !body.ends_with('*')));
         }
         text[line_range(text, &range)].split('\n').all(|line| {
             let mark = prefix(line);
@@ -228,6 +230,21 @@ mod tests {
         assert_eq!(output, "🌊 Harbour\r\n水\r\nOther");
         assert_eq!(Format::Subheading.edit("", 0..0).unwrap().selection, 3..3);
         assert!(Format::Body.edit("abc", 0..0).is_none());
+    }
+
+    #[test]
+    fn italic_inside_a_word_toggles_without_removing_bold() {
+        let edit = Format::Italic.edit("before", 2..5).unwrap();
+        assert_eq!(edit.replacement, "be*for*e");
+        assert!(Format::Italic.active(&edit.replacement, edit.selection.clone()));
+        assert_eq!(
+            Format::Italic
+                .edit(&edit.replacement, edit.selection)
+                .unwrap()
+                .replacement,
+            "before"
+        );
+        assert!(!Format::Italic.active("**bold**", 2..6));
     }
 
     #[test]
