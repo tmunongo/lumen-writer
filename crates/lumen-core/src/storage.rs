@@ -182,7 +182,7 @@ impl Project {
         Ok(project)
     }
 
-    fn lock(&self) -> io::Result<File> {
+    pub(super) fn lock(&self) -> io::Result<File> {
         let marker = self
             .marker
             .as_ref()
@@ -435,16 +435,18 @@ impl Project {
     }
 
     /// Returns the recovery path when another writer changed this draft.
-    pub fn save_draft(&mut self, index: usize, text: &str) -> io::Result<Option<PathBuf>> {
-        let _guard = self.lock()?;
+    pub(super) fn persist_text(
+        &mut self,
+        index: usize,
+        text: &str,
+        missing: bool,
+    ) -> io::Result<Option<PathBuf>> {
         let root = &self.root;
         let draft = self
             .drafts
             .get_mut(index)
             .ok_or_else(|| invalid("Missing draft"))?;
-        if text == draft.text {
-            return Ok(None);
-        }
+
         let folder = root.join("Sheets");
         if !folder.symlink_metadata()?.is_dir() {
             return Err(invalid("The Sheets folder was replaced."));
@@ -460,16 +462,21 @@ impl Project {
                 .iter()
                 .flat_map(|c| &c.sheets)
                 .any(|s| s.id == draft.id && s.file == draft.file);
-        if !current
+        if current && missing {
+            pending.persist_noclobber(path)?;
+        } else if !current
             || !path.symlink_metadata().is_ok_and(|m| m.is_file())
             || read(path)? != draft.text
         {
             let recovery: PathBuf = root.join(format!("Recovered draft - {}.md", id()));
             pending.persist_noclobber(&recovery)?;
-            self.marker = None;
+            if self.history.is_none() {
+                self.marker = None;
+            }
             return Ok(Some(recovery));
+        } else {
+            pending.persist(path)?;
         }
-        pending.persist(path)?;
         draft.words = text.split_whitespace().count();
         draft.text = text.into();
         Ok(None)
@@ -580,11 +587,18 @@ mod tests {
         ));
         fs::rename(original, &renamed).unwrap();
         let mut reopened = Project::open(p.root()).unwrap();
-        assert!(reopened.save_draft(0, "first").unwrap().is_none());
+        assert!(matches!(
+            reopened.save_draft(0, "first").unwrap(),
+            crate::history::SaveOutcome::Saved
+        ));
         assert_eq!(read(&renamed).unwrap(), "first");
         assert!(!original.exists());
         fs::write(&renamed, "external").unwrap();
-        let recovery = reopened.save_draft(0, "mine").unwrap().unwrap();
+        let crate::history::SaveOutcome::Recovered(recovery) =
+            reopened.save_draft(0, "mine").unwrap()
+        else {
+            panic!("expected recovery")
+        };
         assert_eq!(read(&renamed).unwrap(), "external");
         assert_eq!(read(&recovery).unwrap(), "mine");
     }
@@ -664,7 +678,11 @@ mod tests {
         let mut a = Project::create(tmp.path(), "Draft", Kind::Book, "", None).unwrap();
         let mut b = Project::open(a.root()).unwrap();
         a.save_draft(0, "new version").unwrap();
-        let recovery = b.save_draft(0, "other version").unwrap().unwrap();
+        let crate::history::SaveOutcome::Recovered(recovery) =
+            b.save_draft(0, "other version").unwrap()
+        else {
+            panic!("expected recovery")
+        };
         assert_eq!(read(&recovery).unwrap(), "other version");
         assert!(!b.writable());
         assert_eq!(

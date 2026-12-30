@@ -22,9 +22,23 @@ Choose any writable folder, including one managed by a sync app such as [iCloud 
 
 1. Keep the entire project folder available offline. Include `Lumen.project` or, for older desktop projects, the hidden `.lumen-desktop` file.
 2. Close the project on one device and let both devices finish syncing before opening it on the other. **Saved locally** only confirms the local save.
-3. Keep a separate backup. If Lumen detects a draft conflict, compare `Recovered draft - <id>.md` with the saved draft before restoring edits. Your sync app may also create conflict copies.
+3. Keep a separate backup. If versions diverge, open **Review changes**. A failed save may also leave a `Recovered draft - <id>.md` copy in the project folder. Check your sync app for additional conflict copies.
 
 Swift projects open read-only. Older desktop builds may also open new projects read-only. Use the current build on each device.
+
+## Review and restore a draft
+
+Choose **… → Version History** on a chapter, post section or script beat, or press **Shift+Cmd+H** on Mac and **Shift+Ctrl+H** elsewhere. Select an earlier version to compare it with the current draft. **Restore selected** makes the selected text current and records a new revision.
+
+![Version History showing two passages side by side with an editable result below](docs/version-history.png)
+
+If two devices changed a draft, look for **Review** in the sidebar. Lumen protects the affected draft while you continue writing elsewhere. Wait for any pending downloads before resolving missing files.
+
+1. Choose **Review changes**. **Previous** and **Next** (Shift+F7 and F7) move both panes between changed passages.
+2. **Use passage** takes the wording from either pane. Edit **Result** directly to combine the two. **Back to writing** saves the unfinished comparison on this device.
+3. **Save resolution** publishes the result to the draft. **Keep both** keeps the current draft and saves the alternative as a separate `Recovered draft - <id>.md` file in the project folder. If the file changes again, reopen history to review the new version.
+
+**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. History covers draft text. Back up the whole folder to protect notes, sources, structure and images.
 
 ## Write and export
 

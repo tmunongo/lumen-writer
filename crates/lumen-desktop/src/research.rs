@@ -57,6 +57,9 @@ impl Editor {
         let Some(project) = self.project.as_ref().filter(|p| p.writable()) else {
             return;
         };
+        if self.readonly() {
+            return;
+        }
         let Some(marker) = project.source_marker(index) else {
             return;
         };

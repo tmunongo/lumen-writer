@@ -1,6 +1,7 @@
 pub mod compile;
 pub mod export;
 pub mod format;
+pub mod history;
 pub mod prose;
 mod publication;
 mod storage;
@@ -153,6 +154,7 @@ pub struct Project {
     pub goal: Goal,
     root: std::path::PathBuf,
     marker: Option<std::path::PathBuf>,
+    history: Option<history::History>,
     pub id: Uuid,
     pub title: String,
     pub kind: Kind,
@@ -184,6 +186,14 @@ fn json<T: serde::de::DeserializeOwned>(text: &str, name: &str) -> io::Result<T>
 
 impl Project {
     pub fn open(root: &Path) -> io::Result<Self> {
+        Self::open_inner(root, None)
+    }
+
+    pub fn open_with_history(root: &Path, local: &Path) -> io::Result<Self> {
+        Self::open_inner(root, Some(local))
+    }
+
+    fn open_inner(root: &Path, local: Option<&Path>) -> io::Result<Self> {
         let root = root.canonicalize()?;
         let manifest: Manifest = json(&read(&root.join("Manuscript.json"))?, "Manuscript.json")?;
         let kind = manifest.project_kind.unwrap_or_default();
@@ -196,6 +206,9 @@ impl Project {
         }
 
         // UUID suffixes also work with legacy filenames and decomposed Unicode on macOS.
+        if !root.join("Sheets").symlink_metadata()?.is_dir() {
+            return Err(invalid("Invalid Sheets directory."));
+        }
         let mut files = HashMap::new();
         for entry in fs::read_dir(root.join("Sheets"))? {
             let entry = entry?;
@@ -211,8 +224,14 @@ impl Project {
             }
         }
 
+        let marker = storage::desktop_marker(&root, manifest.id);
+        let history = local
+            .filter(|_| marker.is_some())
+            .map(|path| history::History::open(path, &root, manifest.id))
+            .transpose()?;
         let mut chapters = HashSet::new();
         let mut ids = HashSet::new();
+        let mut used_files = HashSet::new();
         let mut drafts = Vec::new();
         let mut notes = HashMap::new();
         for chapter in manifest.chapters {
@@ -230,17 +249,33 @@ impl Project {
                 if !ids.insert(item.id) {
                     return Err(invalid(format!("Duplicate sheet ID {}", item.id)));
                 }
-                let path = files.remove(&item.file).ok_or_else(|| {
-                    invalid(format!(
-                        "Missing or reused sheet file for {} ({})",
-                        item.title, item.file
-                    ))
-                })?;
+                if !used_files.insert(item.file) {
+                    return Err(invalid("Reused backing file in manuscript."));
+                }
+                let path = files
+                    .remove(&item.file)
+                    .or_else(|| {
+                        history.as_ref().map(|_| {
+                            root.join("Sheets")
+                                .join(format!("{}.md", item.file.to_string().to_uppercase()))
+                        })
+                    })
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "Missing or reused sheet file for {} ({})",
+                            item.title, item.file
+                        ))
+                    })?;
                 let visuals = item.visuals.unwrap_or_default();
                 for visual in &visuals {
                     visual.path(&root)?;
                 }
-                let text = read(&path)?;
+                let text = match read(&path) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound && history.is_some() => {
+                        history.as_ref().unwrap().recover(item.id)?
+                    }
+                    result => result?,
+                };
                 drafts.push(Draft {
                     path,
                     visuals,
@@ -259,13 +294,13 @@ impl Project {
         }
         let outline = optional(&root.join("Outline.json"))?;
         let comments = optional(&root.join("Revision Notes.json"))?;
-        let marker = storage::desktop_marker(&root, manifest.id);
         let sources = manifest.sources.unwrap_or_default();
         let mut source_ids = HashSet::new();
         if sources.iter().any(|s| !source_ids.insert(s.id)) {
             return Err(invalid("Duplicate source ID"));
         }
-        Ok(Self {
+        let mut project = Self {
+            history,
             sources,
             root,
             marker,
@@ -277,7 +312,9 @@ impl Project {
             notes,
             outline: json(outline.as_deref().unwrap_or("{}"), "Outline.json")?,
             comments: json(comments.as_deref().unwrap_or("[]"), "Revision Notes.json")?,
-        })
+        };
+        project.initialize_history()?;
+        Ok(project)
     }
 
     pub fn article(&self) -> Option<String> {

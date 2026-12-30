@@ -1,5 +1,7 @@
 extern crate gpui_kit as gpui;
 
+mod history;
+pub use history::open_project;
 mod layout;
 mod preview;
 mod research;
@@ -22,7 +24,7 @@ use lumen_core::{
     prose::{Style, spans},
 };
 
-actions!(lumen, [Quit]);
+actions!(lumen, [Quit, VersionHistory]);
 
 const RESEARCH_BREAKPOINT: f32 = 1050.;
 
@@ -70,6 +72,9 @@ pub struct Editor {
     error: Option<String>,
     save_task: Option<Task<()>>,
     dirty: bool,
+    history: Option<history::Page>,
+    watch: Option<Task<()>>,
+    later: bool,
 }
 
 impl Editor {
@@ -85,6 +90,10 @@ impl Editor {
             cx.notify();
         })
         .detach();
+        let history_error = project
+            .as_mut()
+            .and_then(|p| history::attach(p).err())
+            .map(|e| e.to_string());
         let comments = match &mut project {
             Some(p) => std::mem::take(&mut p.comments),
             None if sample == SAMPLE => {
@@ -133,6 +142,8 @@ impl Editor {
         cx.observe_window_activation(window, |this, w, cx| {
             if !w.is_window_active() {
                 this.flush(cx);
+            } else {
+                this.check_changes(w, cx);
             }
         })
         .detach();
@@ -158,7 +169,10 @@ impl Editor {
             draft_scroll: ScrollHandle::new(),
             sidebar_form: None,
             query,
-            error: None,
+            error: history_error,
+            history: None,
+            later: false,
+            watch: None,
             save_task: None,
             dirty: false,
             project,
@@ -171,6 +185,7 @@ impl Editor {
             research: false,
             words: 0,
         };
+        view.watch_project(window, cx);
         view.refresh(cx);
         view.field.update(cx, |input, cx| input.focus(window, cx));
         view
@@ -280,6 +295,7 @@ impl Editor {
         if !self.flush(cx) {
             return;
         }
+        self.check_changes(window, cx);
         self.show_draft(index, index != self.current, window, cx);
     }
 
@@ -305,6 +321,7 @@ impl Editor {
         }
         self.cited_source = None;
         self.current = index;
+        self.later = false;
         self.field.update(cx, |input, cx| {
             if reset {
                 input.set_value(draft.text.clone(), window, cx);
@@ -321,7 +338,7 @@ impl Editor {
 
     fn apply_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.field.read(cx);
-        if self.project.as_ref().is_some_and(|p| !p.writable()) || field.is_composing() {
+        if self.readonly() || field.is_composing() {
             return;
         }
         let Some(edit) = format.edit(&field.value(), field.selected_range()) else {
@@ -337,7 +354,7 @@ impl Editor {
         if !selection.is_empty()
             || field.is_composing()
             || !field.focus_handle(cx).is_focused(window)
-            || self.project.as_ref().is_some_and(|p| !p.writable())
+            || self.readonly()
         {
             return false;
         }

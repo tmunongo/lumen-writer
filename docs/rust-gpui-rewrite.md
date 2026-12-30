@@ -28,7 +28,7 @@ Set an optional **Word goal** in the wizard or click **Project** or **Draft** un
 
 In a book, select **Research** or press Option–Cmd–R on Mac (Ctrl–Alt–R on Windows and Linux). Save private chapter notes, add a source, then use **Insert citation** to place its numbered marker at the caret. If text is selected the citation goes after it. In another chapter, choose the source under **Use existing source** and add a separate takeaway. The source details are shared across chapters. Removing it from one chapter keeps existing citations and other chapters intact. Use **Done** to return to writing. In a narrow window, Research temporarily replaces the chapter list. Previous and Next remain available.
 
-**Storage and sync.** Lumen uses ordinary filesystem operations for every project. A sync client can replicate the [whole folder](../README.md#work-across-devices). New projects use a visible `Lumen.project` file containing the project ID. Older desktop projects use `.lumen-desktop`. Without a matching marker the project opens read-only. Draft edits autosave after 350 ms. The local file lock cannot coordinate separate devices. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The app switches to read-only until you reopen.
+**Storage and sync.** Lumen uses ordinary filesystem operations for every project. A sync client can replicate the [whole folder](../README.md#work-across-devices). New projects use a visible `Lumen.project` file containing the project ID. Older desktop projects use `.lumen-desktop`. Without a matching marker the project opens read-only. Draft edits autosave after 350 ms. The local file lock cannot coordinate separate devices. If the saved text changed on disk, look for `Recovered draft - <id>.md` in the project folder. The affected draft is protected until review. Other drafts remain available.
 
 **Try an unsaved sample** opens the practice chapter in memory. Select a phrase, apply bold or italic, toggle Show Markdown and Focus, then undo. Check the numbered citation and the amber mark on the second quotation. The prototype reads outlines and comments. The script shot inspector is still pending. Comment marks require an exact, unique match of the quotation and its context.
 
@@ -93,15 +93,22 @@ The branch now opens in the project wizard. Test each type with an empty outline
 
 **Next parity check.** Add points and beats to existing short projects. Use **…** on the selected draft to rename it or move it up or down. Reopen and verify draft identities and export order. Section removal remains open work. Test keyboard navigation, the native folder chooser, window controls, contrast and sidebar blur on each desktop. Keep structural edits on test projects until the recovery checks below pass.
 
-## Stage 3 · Trust local saves and recovery
+## Stage 3 · Local saves and recovery
 
-Port the save behavior in [Workspace.swift](../Lumen/Workspace.swift) and [ProjectFiles](../Lumen/Manuscript.swift). Begin with local copies only.
+Each installation keeps a device ID and per-project SQLite journal under `Lumen/Revisions` in local application data. The journal identifies drafts by sheet UUID. A rolling entry protects changed text before the Markdown replacement. Lumen records checkpoints at the start of editing, after five minutes of writing, on explicit saves and when leaving a draft. A crash can leave a rolling entry, which is recovered on the next open.
 
-- Serialize saves per project. Start with the existing 350 ms autosave delay. Flush on sheet change, window deactivation, close and quit. Prevent duplicate writable opens. Keep the draft available if saving and recovery both fail.
-- Compare the original bytes under write coordination before atomic replacement. Detect external edits and folder moves. On conflict keep the disk version, save the local alternative in recovery, explain where it went and offer reload. Watcher notifications alone cannot protect a save.
-- Write new backing files before publishing the manifest. For a split, retain the original file and the first sheet's identity. Preserve unrelated metadata when editing a manifest. Refuse writes that would discard unsupported data.
+Each shared checkpoint has a JSON record of its parents, device, time and content hash plus a separate text file. History starts when a writable desktop project opens. Swift fixtures stay read-only. File watchers and checks on activation and navigation detect changes. Unknown external edits require review. A sync client may use a conflict-copy filename that Lumen cannot identify. Verify the original file and any provider copies before discarding anything.
 
-**Done when** failure tests cover interrupted splits, stale sheet and chapter order, full disk and permission loss. Exchange copies between Swift and Rust in both directions for all project kinds. Verify contents, IDs, order, comments and assets on a case-sensitive filesystem too.
+On open, Lumen keeps local checkpoints from the last day, then hourly samples for a week, daily samples for a month and weekly samples within a 500 MB per-project text budget. Recent history, the latest local versions, pinned copies and unresolved conflict ancestry can exceed that budget. Only the originating device prunes its superseded shared text after 30 days. Ancestry records remain. No filesystem operation establishes that every device has received a revision.
+
+### Two-device release check
+
+Use disposable projects on Windows and macOS with Proton Drive, then repeat on two Macs with iCloud Drive. Keep separate backups.
+
+1. Sync a two-chapter book and verify that both devices open the same text. Disconnect one device, edit different chapters and reconnect. Check that both edits survive.
+2. Disconnect again, edit the same paragraph on both devices and reconnect. Review both alternatives. Edit the result, quit, reopen, finish resolving and verify both devices converge. Check that a third edit arriving during review survives.
+3. Repeat with a missing draft and a partially downloaded project. Confirm that no empty sheet replaces unavailable text. Restore deliberately after sync settles.
+4. Export the result and inspect it for deleted passages. Repeat the conflict trial with a post and script. Check offline access, keyboard navigation, window sizes and long chapters.
 
 ## Stage 4 · Finish a blog post end to end
 

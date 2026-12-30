@@ -44,14 +44,16 @@ fn main() {
             ("compact", 800., 590.),
             ("workspace", 1080., 740.),
             ("writing", 1080., 740.),
+            ("history", 1080., 740.),
+            ("history-narrow", 800., 590.),
             ("chapter", 800., 590.),
         ] {
             let handle = cx
                 .open_window(size(px(width), px(height)), |window, cx| {
-                    let editor = if name == "writing" || name == "chapter" {
+                    let editor = if name == "writing" || name == "chapter" || name.starts_with("history") {
                         let mut book = lumen_core::Project::create(
                             tmp.path(),
-                            if name == "chapter" {
+                            if name.starts_with("history"){name} else if name == "chapter" {
                                 "Night watch"
                             } else {
                                 "The Crossing"
@@ -79,6 +81,14 @@ fn main() {
                             &book.source_marker(0).unwrap(),
                         );
                         book.save_draft(0, &text).unwrap();
+                        book.enable_history(&tmp.path().join("history-data")).unwrap();
+                        if name.starts_with("history"){
+                            book.save_draft(0,"The harbour was quiet.\n\nShe waited until sunrise before boarding the ferry.").unwrap();
+                            book.checkpoint(0,"Session").unwrap();
+                            let mut other=lumen_core::Project::open(book.root()).unwrap();
+                            other.save_draft(0,"The harbour was quiet.\n\nShe waited until the last ferry had disappeared.").unwrap();
+                            book.check_draft(0).unwrap();
+                        }
                         if name == "writing" {
                             book.set_word_goal(Some(0), Some(180)).unwrap();
                         }
@@ -98,7 +108,9 @@ fn main() {
                 .into();
             cx.update_window(handle, |_, window, cx| {
                 window.render_frame(cx);
-                if name == "compact" {
+                if name.starts_with("history") {
+                    window.click("review", cx);
+                } else if name == "compact" {
                     window.click("script", cx);
                 } else if name == "chapter" {
                     window.click("add-chapter", cx);
@@ -111,6 +123,10 @@ fn main() {
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             let frame = cx.capture_screenshot(handle).unwrap();
+            if name.starts_with("history") {
+                frame.save(path.join(format!("{name}.png"))).unwrap();
+                continue;
+            }
             // In headless mode the single theme surface must run uninterrupted around the paper.
             let surface = frame.get_pixel(6, 12);
             assert_eq!(surface, frame.get_pixel(frame.width() / 2, 3));

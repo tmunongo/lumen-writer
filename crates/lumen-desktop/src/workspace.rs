@@ -230,12 +230,17 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         // A folder picker opened earlier may finish while an export is pending.
-        if self.preview.is_some() {
+        if self.preview.is_some() || self.history.is_some() {
             return;
         }
         match result {
             Ok(mut project) => {
                 if !self.flush(cx) {
+                    return;
+                }
+                if let Err(e) = history::attach(&mut project) {
+                    self.error = Some(e.to_string());
+                    cx.notify();
                     return;
                 }
                 self.comments = std::mem::take(&mut project.comments);
@@ -249,6 +254,7 @@ impl Editor {
                 self.focus = false;
                 self.error = None;
                 window.set_window_title(&self.window_title());
+                self.watch_project(window, cx);
                 self.show_draft(0, true, window, cx);
             }
             Err(e) => {
@@ -318,15 +324,13 @@ impl Editor {
                 cx.notify();
             }
         } else if self.flush(cx) {
-            self.load(Project::open(&path), window, cx);
+            self.load(open_project(&path), window, cx);
         }
     }
 
     pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
-        if self.field.read(cx).is_composing()
-            || !self.project.as_ref().is_some_and(Project::writable)
-        {
+        if self.field.read(cx).is_composing() || self.readonly() || self.project.is_none() {
             return;
         }
         self.dirty = true;
@@ -334,11 +338,22 @@ impl Editor {
             cx.background_executor()
                 .timer(Duration::from_millis(350))
                 .await;
-            let _ = this.update(cx, |view, cx| view.flush(cx));
+            let _ = this.update(cx, |view, cx| view.save_current(false, cx));
         }));
     }
 
     pub(super) fn flush(&mut self, cx: &mut Context<Self>) -> bool {
+        self.save_task = None;
+        if self.history.is_some() {
+            return self.save_review(cx);
+        }
+        self.save_current(true, cx)
+    }
+    fn save_current(&mut self, checkpoint: bool, cx: &mut Context<Self>) -> bool {
+        use lumen_core::history::SaveOutcome;
+        if self.readonly() && !self.dirty {
+            return true;
+        }
         let Some(project) = self.project.as_mut().filter(|p| p.writable()) else {
             return true;
         };
@@ -348,11 +363,29 @@ impl Editor {
         }
         let text = field.value();
         if !self.dirty && text.as_ref() == project.drafts[self.current].text {
+            if checkpoint && let Err(e) = project.checkpoint(self.current, "Session") {
+                self.error = Some(e.to_string());
+                self.dirty = true;
+                cx.notify();
+                return false;
+            }
             return true;
         }
         self.dirty = true;
-        match project.save_draft(self.current, &text) {
-            Ok(Some(path)) => {
+        match project.save_draft(self.current, &text).and_then(|outcome| {
+            if checkpoint && matches!(outcome, SaveOutcome::Saved) {
+                project.checkpoint(self.current, "Session")?;
+            }
+            Ok(outcome)
+        }) {
+            Ok(SaveOutcome::Conflict) => {
+                self.dirty = false;
+                self.later = false;
+                self.error = None;
+                cx.notify();
+                return false;
+            }
+            Ok(SaveOutcome::Recovered(path)) => {
                 self.dirty = false;
                 self.error = Some(format!(
                     "The draft changed on disk. Your version is in {}. Reopen the project to continue.",
@@ -361,7 +394,7 @@ impl Editor {
                 cx.notify();
                 return false;
             }
-            Ok(None) => {
+            Ok(SaveOutcome::Saved) => {
                 self.dirty = false;
                 self.error = None;
             }
@@ -408,6 +441,12 @@ impl Editor {
             .is_some_and(|g| g.input.read(cx).focus_handle(cx).is_focused(w));
         match (cmd, key.key.as_str()) {
             (true, "q") => self.request_quit(cx),
+            (false, "escape") if self.history.is_some() => self.close_history(w, cx),
+            (false, "f7") if self.history.is_some() => {
+                self.next_difference(key.modifiers.shift, w, cx)
+            }
+            _ if self.history.is_some() => return,
+            (true, "h") if key.modifiers.shift => self.open_history(0, w, cx),
             (false, "escape") if self.preview.is_some() && !w.has_active_dialog(cx) => {
                 self.close_preview(w, cx)
             }

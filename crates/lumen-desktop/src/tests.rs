@@ -448,20 +448,28 @@ fn conflicting_edit_can_be_reopened_without_overwriting_the_other_writer(cx: &mu
         w.input("Local edit", cx);
         w.click("new", cx);
         assert!(view.read(cx).wizard.is_none());
-        assert!(
-            view.read(cx)
-                .error
-                .as_ref()
-                .unwrap()
-                .contains("Recovered draft")
+        assert!(view.read(cx).project.as_ref().unwrap().needs_review(0));
+        assert!(view.read(cx).project.as_ref().unwrap().writable());
+        assert_eq!(
+            Project::open(other.root()).unwrap().drafts[0].text,
+            "On disk"
         );
-        assert!(!view.read(cx).project.as_ref().unwrap().writable());
+        w.click("review", cx);
+        w.click("use-other", cx);
+        w.click("history-back", cx);
         view.update(cx, |v, cx| {
             v.folder_selected(other.root().into(), false, w, cx)
         });
         w.render_frame(cx);
         assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "On disk");
-        assert!(view.read(cx).project.as_ref().unwrap().writable());
+        w.click("review", cx);
+        w.click("save-resolution", cx);
+        assert!(view.read(cx).history.is_none());
+        assert_eq!(
+            Project::open(other.root()).unwrap().drafts[0].text,
+            "Local edit"
+        );
+        assert!(!view.read(cx).project.as_ref().unwrap().needs_review(0));
     })
     .unwrap();
 }
@@ -1030,4 +1038,39 @@ fn shot_notes_follow_the_beat_and_stay_out_of_narration(cx: &mut TestAppContext)
     assert_eq!(script.drafts[0].shot_notes.as_deref(), Some("Wide shot"));
     assert_eq!(script.publication(None).unwrap(), "Waves");
     assert!(script.shooting_copy().unwrap().contains("Wide shot"));
+}
+
+#[gpui_kit::test]
+fn history_can_restore_a_passage_and_leave_the_other_change_intact(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut post =
+        Project::create(tmp.path(), "Passages", super::Kind::BlogPost, "", None).unwrap();
+    let original = "🌊 First\n\nBetween\n\n**Last**";
+    post.save_draft(0, original).unwrap();
+    let (handle, view) = editor(cx, Some(post), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        let field = view.read(cx).field.clone();
+        field.update(cx, |input, cx| {
+            input.set_selected_range(0..original.len(), cx);
+            input.replace("New\n\nBetween\n\nEnd", w, cx);
+        });
+        w.click("draft-actions", cx);
+        w.click(5usize, cx);
+        assert!(view.read(cx).history.is_some());
+        w.click("next-change", cx);
+        w.click("use-other", cx);
+        w.click("save-resolution", cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).value().as_ref(),
+            "New\n\nBetween\n\n**Last**"
+        );
+        view.update(cx, |this, cx| this.open_history(0, w, cx));
+        w.click("restore-version", cx);
+        assert_eq!(
+            view.read(cx).field.read(cx).value().as_ref(),
+            "New\n\nBetween\n\nEnd"
+        );
+    })
+    .unwrap();
 }

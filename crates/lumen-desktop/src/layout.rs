@@ -159,6 +159,17 @@ impl Editor {
                     w.remove_window()
                 }
             }));
+        if self.history.is_some() {
+            return bar
+                .child(div().flex_1().px_4().child("Version History"))
+                .child(
+                    div().mx_3().child(
+                        titlebar_button("history-back")
+                            .label("Back to writing")
+                            .on_click(cx.listener(|this, _, w, cx| this.close_history(w, cx))),
+                    ),
+                );
+        }
         if let Some(preview) = &self.preview {
             return self.preview_bar(bar, preview, cx);
         }
@@ -628,6 +639,11 @@ impl Editor {
             } else {
                 label
             };
+            let label = if project.needs_review(index) {
+                format!("⚠ {label} · Review")
+            } else {
+                label
+            };
             let button = choice(
                 ("draft", index),
                 Glyph::FileText,
@@ -803,7 +819,13 @@ impl Editor {
                         })
                     }));
                 }
-                menu
+                let editor = editor.clone();
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new("Version History").on_click(move |_, w, cx| {
+                            editor.update(cx, |this, cx| this.open_history(0, w, cx));
+                        }),
+                    )
             })
     }
 
@@ -864,6 +886,7 @@ impl Editor {
             .flex()
             .flex_col()
             .text_color(cx.theme().foreground)
+            .on_action(cx.listener(|this, _: &VersionHistory, w, cx| this.open_history(0, w, cx)))
             .capture_key_down(cx.listener(Self::keys))
             .child(self.titlebar(cx));
         if let Some(form) = &self.wizard {
@@ -872,9 +895,12 @@ impl Editor {
         if let Some(preview) = &self.preview {
             return view.child(self.preview_page(preview, cx));
         }
+        if let Some(page) = &self.history {
+            return view.child(self.history_page(page, window, cx));
+        }
         let research = self.research && !self.focus;
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
-        let readonly = self.project.as_ref().is_some_and(|p| !p.writable());
+        let readonly = self.readonly();
         let editor = cx.weak_entity();
         let field = Textarea::new(&self.field)
             .appearance(false)
@@ -1027,6 +1053,51 @@ impl Editor {
             .flex()
             .flex_col()
             .when(!self.focus, |v| v.child(toolbar))
+            .when(
+                !self.later
+                    && self
+                        .project
+                        .as_ref()
+                        .is_some_and(|p| p.needs_review(self.current)),
+                |v| {
+                    v.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .bg(rgba(0xe5a22324))
+                            .child(
+                                div().flex_1().text_sm().child(
+                                    self.project
+                                        .as_ref()
+                                        .unwrap()
+                                        .review_message(self.current)
+                                        .unwrap_or_default(),
+                                ),
+                            )
+                            .child(
+                                Button::new("review")
+                                    .small()
+                                    .label("Review changes")
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.open_history(0, w, cx)),
+                                    ),
+                            )
+                            .child(
+                                Button::new("later")
+                                    .small()
+                                    .ghost()
+                                    .label("Later")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.later = true;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                },
+            )
             .when_some(self.error.clone(), |v, error| {
                 v.child(
                     div()
@@ -1038,11 +1109,18 @@ impl Editor {
                         .text_sm()
                         .child(div().flex_1().text_color(cx.theme().danger).child(error))
                         .when(self.dirty, |bar| {
-                            bar.child(Button::new("retry").label("Retry Save").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.flush(cx);
-                                }),
-                            ))
+                            bar.child(
+                                Button::new("save-copy")
+                                    .label("Save a copy")
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_copy(cx))),
+                            )
+                            .child(
+                                Button::new("retry")
+                                    .label("Retry Save")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.flush(cx);
+                                    })),
+                            )
                         }),
                 )
             })
