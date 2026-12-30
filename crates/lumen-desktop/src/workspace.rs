@@ -1,11 +1,16 @@
 use super::*;
 use gpui::component::input::InputState;
+use lumen_core::templates::{self, Template};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
 
 pub(super) struct Wizard {
+    pub templates: Vec<Template>,
+    pub template_name: Entity<InputState>,
+    pub selected: Option<usize>,
+    pub deleting: bool,
     pub kind: Kind,
     pub name: Entity<InputState>,
     pub goal: Entity<InputState>,
@@ -61,7 +66,18 @@ impl Editor {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
         name.update(cx, |input, cx| input.focus(window, cx));
         self.sidebar_form = None;
+        self.error = None;
+        let templates = app_data()
+            .and_then(|dir| templates::load(&dir))
+            .unwrap_or_else(|e| {
+                self.error = Some(format!("Cannot load templates. {e}"));
+                Vec::new()
+            });
         self.wizard = Some(Wizard {
+            templates,
+            template_name: cx.new(|cx| InputState::new(window, cx).placeholder("Template name")),
+            selected: None,
+            deleting: false,
             kind: Kind::Book,
             name,
             goal: cx.new(|cx| InputState::new(window, cx).placeholder("Optional")),
@@ -74,13 +90,14 @@ impl Editor {
                     .placeholder("One chapter per line")
             }),
         });
-        self.error = None;
         window.set_window_title("Lumen · New Project");
         cx.notify();
     }
 
     pub(super) fn select_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(form) = &mut self.wizard {
+            form.selected = None;
+            form.deleting = false;
             form.kind = kind;
             form.outline.update(cx, |input, cx| {
                 input.set_placeholder(
@@ -96,6 +113,104 @@ impl Editor {
             self.error = None;
             cx.notify();
         }
+    }
+
+    pub(super) fn apply_template(
+        &mut self,
+        index: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = &self.wizard else { return };
+        let (kind, outline, goal) = if let Some(i) = index {
+            let t = &form.templates[i];
+            (t.kind, t.outline.clone(), t.goal)
+        } else {
+            let Some(p) = &self.project else { return };
+            let mut previous = None;
+            let titles = p
+                .drafts
+                .iter()
+                .filter_map(|d| {
+                    if p.kind != Kind::Book {
+                        Some(d.title.as_str())
+                    } else if previous.replace(d.chapter_id) != Some(d.chapter_id) {
+                        Some(d.chapter.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>();
+            (p.kind, titles.join("\n"), p.goal.words())
+        };
+        self.select_kind(kind, w, cx);
+        let form = self.wizard.as_mut().unwrap();
+        form.selected = index;
+        form.goal.update(cx, |v, cx| {
+            v.select_all(w, cx);
+            v.replace(goal.map(|n| n.to_string()).unwrap_or_default(), w, cx)
+        });
+        form.outline.update(cx, |v, cx| {
+            v.select_all(w, cx);
+            v.replace(outline, w, cx);
+            v.set_selected_range(0..0, cx);
+        });
+        form.name.update(cx, |v, cx| v.focus(w, cx));
+    }
+
+    pub(super) fn change_template(&mut self, delete: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &mut self.wizard else { return };
+        let mut next = form.templates.clone();
+        let selected = if delete {
+            let Some(index) = form.selected else { return };
+            if !form.deleting {
+                form.deleting = true;
+                cx.notify();
+                return;
+            }
+            next.remove(index);
+            None
+        } else {
+            let name = form.template_name.read(cx).value().trim().to_owned();
+            let goal = parse_goal(&form.goal.read(cx).value()).and_then(|goal| {
+                if name.is_empty() {
+                    return Err("Enter a template name.".into());
+                }
+                if next
+                    .iter()
+                    .any(|t| t.name.to_lowercase() == name.to_lowercase())
+                {
+                    return Err("Choose a different template name.".into());
+                }
+                Ok(goal)
+            });
+            match goal {
+                Err(e) => {
+                    self.error = Some(e);
+                    cx.notify();
+                    return;
+                }
+                Ok(goal) => next.push(Template {
+                    name,
+                    kind: form.kind,
+                    outline: form.outline.read(cx).value().to_string(),
+                    goal,
+                }),
+            }
+            Some(next.len() - 1)
+        };
+        match app_data().and_then(|dir| templates::save(&dir, &form.templates, &next)) {
+            Ok(()) => {
+                form.templates = next;
+                form.selected = selected;
+                form.deleting = false;
+                form.template_name
+                    .update(cx, |v, cx| v.set_value("", w, cx));
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("Cannot save templates. {e}")),
+        }
+        cx.notify();
     }
 
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {

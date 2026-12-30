@@ -3,33 +3,15 @@ use gpui::component::Disableable;
 use lumen_core::history::{Review, Revision};
 use notify::{RecursiveMode, Watcher};
 use similar::{ChangeTag, DiffTag, TextDiff};
-use std::{
-    io,
-    ops::Range,
-    path::{Path, PathBuf},
-    time::Duration,
-};
-
-#[cfg(not(test))]
-fn local() -> io::Result<PathBuf> {
-    Ok(dirs::data_local_dir()
-        .ok_or_else(|| io::Error::other("No local application data directory."))?
-        .join("Lumen/Revisions"))
-}
-
-#[cfg(test)]
-fn local() -> io::Result<PathBuf> {
-    thread_local! {static TEMP:tempfile::TempDir=tempfile::tempdir().unwrap();}
-    Ok(TEMP.with(|d| d.path().to_owned()))
-}
+use std::{io, ops::Range, path::Path, time::Duration};
 
 pub fn open_project(path: &Path) -> io::Result<Project> {
-    Project::open_with_history(path, &local()?)
+    Project::open_with_history(path, &app_data()?.join("Revisions"))
 }
 
 pub(super) fn attach(p: &mut Project) -> io::Result<()> {
     if p.writable() {
-        p.enable_history(&local()?)?;
+        p.enable_history(&app_data()?.join("Revisions"))?;
     }
     Ok(())
 }

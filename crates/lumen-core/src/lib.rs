@@ -5,6 +5,7 @@ pub mod history;
 pub mod prose;
 mod publication;
 mod storage;
+pub mod templates;
 pub use storage::DraftEdit;
 pub use storage::research::{Source, SourceDetails};
 
@@ -16,7 +17,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     #[default]

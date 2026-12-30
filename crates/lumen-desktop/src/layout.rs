@@ -264,6 +264,94 @@ impl Editor {
                     .on_click(cx.listener(move |this, _, w, cx| this.select_kind(kind, w, cx))),
             );
         }
+        sidebar = sidebar.child(
+            div()
+                .mt_3()
+                .px_2()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(accent(cx))
+                .child("MY TEMPLATES"),
+        );
+        if self.project.is_some() {
+            sidebar = sidebar.child(
+                Button::new("use-current")
+                    .small()
+                    .ghost()
+                    .label("Use current project outline")
+                    .on_click(cx.listener(|this, _, w, cx| this.apply_template(None, w, cx))),
+            );
+        }
+        for (i, t) in form.templates.iter().enumerate() {
+            let icon = match t.kind {
+                Kind::Book => Glyph::BookOpen,
+                Kind::BlogPost => Glyph::FileText,
+                Kind::YoutubeScript => Glyph::Play,
+            };
+            sidebar = sidebar.child(
+                choice(
+                    ("template", i),
+                    icon,
+                    t.name.clone(),
+                    form.selected == Some(i),
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, w, cx| this.apply_template(Some(i), w, cx))),
+            );
+            if form.selected == Some(i) {
+                sidebar = sidebar.child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .child(
+                            Button::new("delete-template")
+                                .small()
+                                .ghost()
+                                .label(if form.deleting {
+                                    "Confirm delete"
+                                } else {
+                                    "Delete template"
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.change_template(true, w, cx)),
+                                ),
+                        )
+                        .when(form.deleting, |v| {
+                            v.child(
+                                Button::new("keep-template")
+                                    .small()
+                                    .ghost()
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(form) = &mut this.wizard {
+                                            form.deleting = false;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                );
+            }
+        }
+        sidebar = sidebar
+            .child(
+                div()
+                    .px_2()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Save this type, outline and word goal on this device."),
+            )
+            .child(
+                Input::new(&form.template_name)
+                    .id("template-name")
+                    .aria_label("Template name"),
+            )
+            .child(
+                Button::new("save-template")
+                    .small()
+                    .label("Save as template")
+                    .on_click(cx.listener(|this, _, w, cx| this.change_template(false, w, cx))),
+            );
         let (hint, outline) = match form.kind {
             Kind::Book => (
                 "Organize a manuscript into chapters and sheets.",
@@ -410,25 +498,30 @@ impl Editor {
                             .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
                     ),
             );
-        div().flex().flex_1().min_h_0().child(sidebar).child(
-            self.paper(cx).child(
-                div()
-                    .id("form-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .min_h_full()
-                            .flex()
-                            .flex_col()
-                            .justify_center()
-                            .items_center()
-                            .px_8()
-                            .py_6()
-                            .child(fields),
-                    ),
-            ),
-        )
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(sidebar.id("wizard-rail").overflow_y_scroll())
+            .child(
+                self.paper(cx).child(
+                    div()
+                        .id("form-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .min_h_full()
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .items_center()
+                                .px_8()
+                                .py_6()
+                                .child(fields),
+                        ),
+                ),
+            )
     }
 
     pub(super) fn paper(&self, cx: &App) -> Div {

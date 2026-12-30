@@ -26,6 +26,19 @@ use lumen_core::{
 
 actions!(lumen, [Quit, VersionHistory]);
 
+#[cfg(not(test))]
+fn app_data() -> std::io::Result<std::path::PathBuf> {
+    Ok(dirs::data_local_dir()
+        .ok_or_else(|| std::io::Error::other("No local application data directory."))?
+        .join("Lumen"))
+}
+
+#[cfg(test)]
+fn app_data() -> std::io::Result<std::path::PathBuf> {
+    thread_local! {static TEMP:tempfile::TempDir=tempfile::tempdir().unwrap();}
+    Ok(TEMP.with(|d| d.path().to_owned()))
+}
+
 const RESEARCH_BREAKPOINT: f32 = 1050.;
 
 pub const SAMPLE: &str = include_str!(

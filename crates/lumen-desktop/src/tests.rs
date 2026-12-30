@@ -1162,3 +1162,73 @@ fn post_comments_and_sources_jump_back_to_the_passage(cx: &mut TestAppContext) {
     assert!(open().comments.is_empty());
     assert_eq!(open().drafts[0].text, format!("Sea{marker}"));
 }
+
+#[gpui_kit::test]
+fn templates_reuse_structure_without_copying_writing(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut source = Project::create(
+        tmp.path(),
+        "Original",
+        super::Kind::YoutubeScript,
+        "Hook\nCafé\nClose",
+        Some(750),
+    )
+    .unwrap();
+    source.save_draft(0, "Secret draft").unwrap();
+    source.save_note(0, "Private research").unwrap();
+    let (handle, view) = editor(cx, Some(source), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("new", cx);
+        w.click("use-current", cx);
+        w.click("template-name", cx);
+        w.input("Interview", cx);
+        w.click("save-template", cx);
+        assert!(view.read(cx).error.is_none());
+        w.click("cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("new", cx);
+        w.input("Next", cx);
+        w.click(("template", 0usize), cx);
+        w.click("create", cx);
+        assert!(view.read(cx).wizard.is_none(), "{:?}", view.read(cx).error);
+    })
+    .unwrap();
+    let next = Project::open(&tmp.path().join("Next")).unwrap();
+    assert_eq!(next.kind, super::Kind::YoutubeScript);
+    assert_eq!(next.goal.words(), Some(750));
+    assert_eq!(
+        next.drafts
+            .iter()
+            .map(|d| d.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Hook", "Café", "Close"]
+    );
+    assert!(next.drafts.iter().all(|d| d.text.is_empty()));
+    assert!(next.notes.is_empty());
+    let data = super::app_data().unwrap();
+    let saved = std::fs::read_to_string(data.join("Templates.json")).unwrap();
+    for private in [
+        "Original",
+        "Secret draft",
+        "Private research",
+        tmp.path().to_str().unwrap(),
+    ] {
+        assert!(!saved.contains(private));
+    }
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("new", cx);
+        w.click(("template", 0usize), cx);
+        w.click("delete-template", cx);
+        assert_eq!(lumen_core::templates::load(&data).unwrap().len(), 1);
+        w.click("delete-template", cx);
+        assert!(lumen_core::templates::load(&data).unwrap().is_empty());
+    })
+    .unwrap();
+}

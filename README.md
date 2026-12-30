@@ -16,6 +16,12 @@ Check [GitHub Releases](https://github.com/tmunongo/lumen-writer/releases) for a
 
 Choose **Try an unsaved sample** to explore the editor. To save your work, pick a project type, name the project and choose a folder. Enter one chapter, point or beat per line, or leave the outline blank for a single draft. Select **Create Project** to start writing.
 
+### Reuse a project outline
+
+In **New Project**, set the type, outline and optional word goal. If a project is open, **Use current project outline** fills these in for you. Under **My Templates**, enter a template name and choose **Save as template**.
+
+Select a saved template to fill in a new project. You can edit the outline and goal before creating it. Each new draft starts empty. Templates stay on this device and contain only the template name, type, outline and project word goal. Deleting a template leaves existing projects intact.
+
 ## Work across devices
 
 Choose any writable folder, including one managed by a sync app such as [iCloud Drive](https://support.apple.com/en-euro/guide/mac-help/mchl1a02d711/27/mac/27) or [Proton Drive](https://proton.me/support/proton-drive-macos-on-demand-sync). Lumen saves files locally. Your sync app transfers them between devices.
