@@ -46,11 +46,11 @@ test-pdf:
 version:
     @{{python}} scripts/version.py
 
-# Advance the Rust version by patch, minor or major.
+# Bump patch, minor or major, commit the version files and tag locally.
 bump part="patch":
     @{{python}} scripts/version.py bump "$1"
 
-# Set an exact SemVer, including prerelease or build metadata.
+# Commit and tag an exact SemVer locally, including prerelease or build metadata.
 set-version version:
     @{{python}} scripts/version.py set "$1"
 

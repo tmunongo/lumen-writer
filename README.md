@@ -68,14 +68,12 @@ On macOS, open `target/release/Lumen.app` or share its ZIP. On Windows, use Git 
 
 Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publish a GitHub Release. A tag such as `v0.2.0-rc.1` produces a prerelease.
 
-1. Check the version with `just version`. To change it, use `just bump patch` or `just set-version 0.2.0-rc.1` and commit both `Cargo.toml` and `Cargo.lock`. The version recipes require Python 3.
-2. Run `just check` on the commit you want to release.
-3. From that commit, create and push the tag in Bash or Zsh.
+1. Commit the changes you want to ship. Check the current version with `just version`.
+2. Run `just bump patch` (or `minor` or `major`). For an exact version use `just set-version 0.2.0-rc.1`. Both commands require Python 3, update and commit only `Cargo.toml` and `Cargo.lock`, then create a matching local Git tag. They stop if either file has pending edits or the local tag already exists.
+3. Run `just check`. When ready to publish, push the branch and tag together from the release commit in Bash or Zsh.
 
 ```sh
-tag="v$(just version)"
-git tag "$tag"
-git push origin "refs/tags/$tag"
+git push --atomic origin HEAD "refs/tags/v$(just version)"
 ```
 
 After all three builds pass, CI publishes the Windows EXE, zipped macOS app and Linux AppImage with generated release notes. Each filename includes its operating system and CPU architecture.

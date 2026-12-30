@@ -1,4 +1,4 @@
-"""Manage the shared Rust workspace version without committing or tagging."""
+"""Read the workspace version or commit and tag a new one locally."""
 from pathlib import Path
 import re
 import subprocess
@@ -28,11 +28,19 @@ if action == "bump":
 elif action != "set" or not re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", value):
     sys.exit("Supply a semantic version, for example 1.2.0-rc.1")
 
+tag = f"v{value}"
+files = [str(manifest), str(lock)]
+if subprocess.check_output(["git", "status", "--porcelain", "--", *files]):
+    sys.exit("Commit or stash changes to Cargo.toml and Cargo.lock before versioning.")
+if subprocess.check_output(["git", "tag", "--list", tag]):
+    sys.exit(f"{tag} already exists. Choose a different version.")
+
 # Cargo validates SemVer and updates only workspace packages in the lockfile.
 before = lock.read_bytes()
 try:
     manifest.write_bytes(original[:match.start(1)] + value.encode() + original[match.end(1):])
     subprocess.run(["cargo", "update", "--offline", "--workspace", "--quiet"], check=True)
+    subprocess.run(["git", "commit", "--only", "-m", f"Release {tag}", "--", *files], check=True)
 except BaseException as error:
     manifest.write_bytes(original)
     if lock.read_bytes() != before:
@@ -40,4 +48,6 @@ except BaseException as error:
     if isinstance(error, subprocess.CalledProcessError):
         sys.exit("Version unchanged")
     raise
-print(f"{old} → {value}")
+if subprocess.run(["git", "tag", tag]).returncode:
+    sys.exit(f"Version committed but tagging failed. Check HEAD before retrying git tag {tag}.")
+print(f"{old} → {value} (local tag {tag})")

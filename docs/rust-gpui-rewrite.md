@@ -10,7 +10,7 @@ On `rewrite/rust-gpui`, use Rustup and the [GPUI platform prerequisites](https:/
 
 Run `just` in the repository root to list recipes. Use `just dev`, `just dev fixtures/Book` or `just dev --long` to launch. `just check` runs formatting, Clippy, the build, workspace tests and the fixture diff. `just render` captures desktop views and `just test-pdf` exercises the browser-backed printing path.
 
-Both Rust crates inherit the root workspace version. Use `just version` to inspect it, `just bump patch`, `just bump minor` or `just bump major` for the next numeric version, and `just set-version 1.0.0-rc.1` for an exact SemVer. Version recipes require Python 3, update Cargo.toml and Cargo.lock offline, and leave the Swift app and Git tags alone. A numeric bump clears prerelease and build suffixes. Run `just test-version` to test versioning in a disposable workspace.
+Both Rust crates inherit the root workspace version. Use `just version` to inspect it, `just bump patch`, `just bump minor` or `just bump major` for the next numeric version, and `just set-version 1.0.0-rc.1` for an exact SemVer. Both commands require Python 3, update and commit only `Cargo.toml` and `Cargo.lock` offline and create the matching local Git tag. [Publishing](../README.md#publish-a-desktop-release) is a separate step. A numeric bump clears prerelease and build suffixes. Run `just test-version` to test versioning in a disposable workspace.
 
 The equivalent Cargo launch commands follow.
 
