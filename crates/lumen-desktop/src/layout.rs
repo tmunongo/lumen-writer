@@ -142,6 +142,11 @@ fn kind_label(kind: Kind) -> &'static str {
     }
 }
 
+pub(super) fn titlebar_button(id: &'static str) -> Button {
+    // Keep Windows from treating button presses as title bar drags.
+    Button::new(id).small().occlude()
+}
+
 impl Editor {
     fn titlebar(&self, cx: &mut Context<Self>) -> TitleBar {
         let wizard = self.wizard.is_some();
@@ -171,17 +176,15 @@ impl Editor {
         }
         if self.focus {
             return bar.child(div().flex_1()).child(
-                Button::new("focus")
-                    .small()
+                titlebar_button("focus")
                     .ghost()
                     .label("Exit Focus")
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
             );
         }
         bar = bar.child(
-            Button::new("new")
+            titlebar_button("new")
                 .ghost()
-                .small()
                 .icon(Icon::new(Glyph::Plus))
                 .label("New Project")
                 .on_click(cx.listener(|this, _, w, cx| this.new_project(w, cx))),
@@ -195,7 +198,7 @@ impl Editor {
                     .justify_center()
                     .px_4()
                     .child(
-                        div().w_full().max_w(px(390.)).child(
+                        div().w_full().max_w(px(390.)).occlude().child(
                             Input::new(&self.query)
                                 .id("search")
                                 .aria_label("Search project")
@@ -220,8 +223,7 @@ impl Editor {
 
     fn open_button(&self, cx: &mut Context<Self>) -> Div {
         div().mx_3().flex_shrink_0().child(
-            Button::new("open")
-                .small()
+            titlebar_button("open")
                 .ghost()
                 .icon(Icon::new(Glyph::FolderOpen))
                 .label("Open Project")

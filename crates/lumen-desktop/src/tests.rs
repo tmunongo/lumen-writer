@@ -49,6 +49,11 @@ fn presentation_preserves_selection_and_undo(cx: &mut TestAppContext) {
         assert!(view.read(cx).focus);
         assert_eq!(field.read(cx).selected_range(), selected);
         window.click("focus", cx);
+        assert!(!view.read(cx).focus);
+        window.click("preview", cx);
+        window.click("done-preview", cx);
+        assert!(view.read(cx).preview.is_none());
+        assert_eq!(field.read(cx).selected_range(), selected);
         window.click("markup", cx);
         window.click("format", cx);
         window.click(0usize, cx);
@@ -610,6 +615,9 @@ fn preview_includes_current_edits_and_preserves_the_selection(cx: &mut TestAppCo
                 .contains("Landfall")
         );
         w.press("escape", cx);
+        assert!(view.read(cx).preview.is_none());
+        w.click("preview", cx);
+        w.click("done-preview", cx);
         assert!(view.read(cx).preview.is_none());
         assert_eq!(field.read(cx).selected_value().as_ref(), "tide");
         w.input("wind", cx);

@@ -107,9 +107,8 @@ impl Editor {
                 .font_weight(FontWeight::MEDIUM)
                 .when_some(preview.panel.as_ref(), |v, panel| {
                     v.child(
-                        Button::new("compile")
+                        layout::titlebar_button("compile")
                             .ghost()
-                            .small()
                             .label("Compile")
                             .selected(panel.visible)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -124,8 +123,7 @@ impl Editor {
         if self.project.as_ref().is_some_and(|p| p.kind == Kind::Book) {
             for (chapter, label) in [(false, "Manuscript"), (true, "Chapter")] {
                 bar = bar.child(
-                    Button::new(label)
-                        .small()
+                    layout::titlebar_button(label)
                         .ghost()
                         .disabled(preview.saving)
                         .selected(preview.chapter == chapter)
@@ -148,11 +146,10 @@ impl Editor {
             }
         }
         bar.child(div().flex_1())
-            .child(self.export_menu(preview, cx))
+            .child(div().occlude().child(self.export_menu(preview, cx)))
             .child(
                 div().mx_3().child(
-                    Button::new("done-preview")
-                        .small()
+                    layout::titlebar_button("done-preview")
                         .primary()
                         .label("Done")
                         .disabled(preview.saving)
