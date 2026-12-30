@@ -58,7 +58,7 @@ In **Preview → Export**, copy Markdown or save the displayed book, chapter or 
 
 ## Stage 0 · Capture what works today
 
-- Run [`./scripts/check`](../scripts/check) on a Mac. Record existing failures and the 25,000-word insertion timing. Record a short writing session with the same text, font size and window width for comparison. Separate automated results from the [outstanding hands-on checks](../README.md#verification).
+- Run [`./scripts/check`](../scripts/check) on a Mac. Record existing failures and the 25,000-word insertion timing. Record a short writing session with the same text, font size and window width for comparison. Separate automated results from the [outstanding hands-on checks](macos.md#verification).
 - Use the [Swift checks](../LumenTests/) to create three small, synthetic project folders with expected exports. Include a legacy book with shared research, a repeated quotation and a comment, a partially drafted post, and a script with images and a silent beat. Include goals, icons, non-ASCII filenames and both forms of source marker.
 - Save these as read-only fixtures. Run every editing trial on a fresh copy. Keep Swift changes focused on fixes and update fixtures if behavior changes.
 

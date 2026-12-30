@@ -12,7 +12,15 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Check the tag against the workspace version
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          expected="v$(python3 scripts/version.py)"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "::error::Expected tag $expected for this workspace"
+            exit 1
+          fi
       - name: Install Linux window and text libraries
         if: runner.os == 'Linux'
         run: |
@@ -22,3 +30,44 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
       - run: git diff --exit-code -- fixtures
+      - name: Build and package the desktop executable
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          cargo build --locked --release -p lumen-desktop --bin lumen-desktop
+          asset="lumen-desktop-$RUNNER_OS-$RUNNER_ARCH"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp target/release/lumen-desktop.exe "$asset.exe"
+          else
+            tar -czf "$asset.tar.gz" -C target/release lumen-desktop
+          fi
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: lumen-desktop-${{ runner.os }}-${{ runner.arch }}.*
+          archive: false
+          if-no-files-found: error
+
+  release:
+    needs: desktop
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lumen-desktop-*
+          merge-multiple: true
+      - name: Publish desktop executables
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s failglob
+          flags=()
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "${flags[@]}" \
+            lumen-desktop-macOS-*.tar.gz lumen-desktop-Linux-*.tar.gz lumen-desktop-Windows-*.exe
