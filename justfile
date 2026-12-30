@@ -20,6 +20,10 @@ release:
 package: release
     bash scripts/package-desktop
 
+# Enable staged checks for this checkout.
+hooks:
+    git config --local core.hooksPath .githooks
+
 fmt:
     cargo fmt --all
 

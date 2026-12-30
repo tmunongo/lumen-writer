@@ -5,6 +5,41 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    name: Security and tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: cargo-audit
+      - name: Check locked dependencies against RustSec
+        run: cargo audit
+      - name: Scan commit history for secrets
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts=HEAD .
+      - name: Lint workflows
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint"
+      - name: Check scripts
+        run: |
+          sh -n .githooks/pre-commit
+          bash -n scripts/package-desktop
+          python3 -m py_compile scripts/*.py
+
   desktop:
     strategy:
       fail-fast: false
@@ -12,7 +47,9 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Check the tag against the workspace version
         if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -26,17 +63,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
-      - run: cargo fmt --all --check
-      - run: cargo build --workspace --locked
-      - run: cargo test --workspace --locked
-      - run: git diff --exit-code -- fixtures
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: just
+      - run: just check
+      - name: Test release versioning with the populated Cargo cache
+        if: runner.os == 'Linux'
+        run: just test-version
+      - name: Test paginated PDF export with Chrome
+        if: runner.os == 'macOS'
+        run: just test-pdf
       - name: Build and package the desktop app
         if: github.event_name == 'push' && !github.event.deleted
         shell: bash
         run: |
           cargo build --locked --release -p lumen-desktop --bin lumen-desktop
           bash scripts/package-desktop
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name == 'push' && !github.event.deleted
         with:
           name: lumen-desktop-${{ runner.os }}-${{ runner.arch }}
@@ -44,13 +87,13 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: desktop
+    needs: [checks, desktop]
     if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: lumen-desktop-*
           merge-multiple: true

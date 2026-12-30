@@ -62,9 +62,15 @@ With [just](https://just.systems/) installed, run `just` to list the available r
 
 On macOS, open `target/release/Lumen.app` or share its ZIP. On Windows, use Git Bash to package the standalone EXE. On Linux x86_64, packaging uses `curl` to download a checksum-verified copy of linuxdeploy and produces an AppImage. Linux still needs working graphics drivers.
 
+## Check changes before committing
+
+Run `just hooks` once per clone to set this repository’s Git hooks directory to `.githooks`. If you already use custom Git hooks, integrate `.githooks/pre-commit` into your existing hook instead. The hook checks staged whitespace and runs script syntax checks, Rust formatting and Clippy on a temporary copy of the staged project for code and tooling changes. It requires Python 3 and leaves unstaged edits alone. Run `just fmt` to format Rust, review the changes and stage them again.
+
+Run `just check` for the full Rust checks and tests. Run `just test-version` after the build to exercise the release recipes offline in a disposable Git repository. Use `just test-pdf` with a local Chromium browser.
+
 ## Publish a desktop release
 
-[Desktop CI](.github/workflows/desktop.yml) builds and tests pushes and pull requests on all three operating systems. To try a branch build, open [Actions](https://github.com/tmunongo/lumen-writer/actions/workflows/desktop.yml), select the push run and download your platform under **Artifacts**. Unzip the artifact to get the package. Pull requests run checks only.
+[Desktop CI](.github/workflows/desktop.yml) runs `just check` on all three operating systems, tests versioning on Linux and renders a PDF on macOS. A separate job checks scripts and workflows, scans commit history with Gitleaks and audits Cargo.lock against RustSec. To try a branch build, open [Actions](https://github.com/tmunongo/lumen-writer/actions/workflows/desktop.yml), select the push run and download your platform under **Artifacts**. Unzip the artifact to get the package. Pull requests run checks only.
 
 Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publish a GitHub Release. A tag such as `v0.2.0-rc.1` produces a prerelease.
 
@@ -76,4 +82,4 @@ Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publ
 git push --atomic origin HEAD "refs/tags/v$(just version)"
 ```
 
-After all three builds pass, CI publishes the Windows EXE, zipped macOS app and Linux AppImage with generated release notes. Each filename includes its operating system and CPU architecture.
+After all three builds and the security and tooling checks pass, CI publishes the Windows EXE, zipped macOS app and Linux AppImage with generated release notes. Each filename includes its operating system and CPU architecture.
