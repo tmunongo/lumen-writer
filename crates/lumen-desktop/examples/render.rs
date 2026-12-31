@@ -44,16 +44,17 @@ fn main() {
             ("compact", 800., 590.),
             ("workspace", 1080., 740.),
             ("writing", 1080., 740.),
+            ("structure", 800., 590.),
             ("history", 1080., 740.),
             ("history-narrow", 800., 590.),
             ("chapter", 800., 590.),
         ] {
             let handle = cx
                 .open_window(size(px(width), px(height)), |window, cx| {
-                    let editor = if name == "writing" || name == "chapter" || name.starts_with("history") {
+                    let editor = if name == "structure" || name == "writing" || name == "chapter" || name.starts_with("history") {
                         let mut book = lumen_core::Project::create(
                             tmp.path(),
-                            if name.starts_with("history"){name} else if name == "chapter" {
+                            if name=="structure"||name.starts_with("history"){name} else if name == "chapter" {
                                 "Night watch"
                             } else {
                                 "The Crossing"
@@ -85,6 +86,12 @@ fn main() {
                             let note=&sample.comments[0];
                             book.add_comment(0,note.anchor.locate(&text).unwrap(),&note.comment).unwrap();
                         }
+                        if name=="structure" {
+                            let mut other:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(book.root().join("Manuscript.json")).unwrap()).unwrap();
+                            other["chapters"][0]["title"]="Departure".into();
+                            other["chapters"].as_array_mut().unwrap().swap(1,2);
+                            std::fs::write(book.root().join("Manuscript (conflict).json"),other.to_string()).unwrap();
+                        }
                         book.enable_history(&tmp.path().join("history-data")).unwrap();
                         if name.starts_with("history"){
                             book.save_draft(0,"The harbour was quiet.\n\nShe waited until sunrise before boarding the ferry.").unwrap();
@@ -94,7 +101,7 @@ fn main() {
                             book.check_draft(0).unwrap();
                         }
                         if name == "writing" {
-                            book.set_word_goal(Some(0), Some(180)).unwrap();
+                            book.update_goal(Some(0), Some(180),Some("2028-03-01")).unwrap();
                         }
                         cx.new(|cx| Editor::new(Some(book), "", window, cx))
                     } else if name == "workspace" {
@@ -112,7 +119,9 @@ fn main() {
                 .into();
             cx.update_window(handle, |_, window, cx| {
                 window.render_frame(cx);
-                if name.starts_with("history") {
+                if name == "structure" {
+                    window.click("review-structure", cx);
+                } else if name.starts_with("history") {
                     window.click("review", cx);
                 } else if name == "compact" {
                     window.click("script", cx);
@@ -127,7 +136,7 @@ fn main() {
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             let frame = cx.capture_screenshot(handle).unwrap();
-            if name.starts_with("history") {
+            if name == "structure" || name.starts_with("history") {
                 frame.save(path.join(format!("{name}.png"))).unwrap();
                 continue;
             }

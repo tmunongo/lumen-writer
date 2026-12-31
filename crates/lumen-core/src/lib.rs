@@ -161,6 +161,19 @@ impl Goal {
         self.0.as_ref()?.get("words")?.as_i64().filter(|n| *n > 0)
     }
 
+    pub fn deadline(&self) -> Option<String> {
+        let d = &self.0.as_ref()?["deadline"];
+        if d.is_null() {
+            return None;
+        }
+        Some(format!(
+            "{:04}-{:02}-{:02}",
+            d["year"].as_i64()?,
+            d["month"].as_i64()?,
+            d["day"].as_i64()?
+        ))
+    }
+
     pub fn editable(&self) -> bool {
         self.0.is_none() || self.words().is_some()
     }
@@ -227,7 +240,16 @@ impl Project {
 
     fn open_inner(root: &Path, local: Option<&Path>) -> io::Result<Self> {
         let root = root.canonicalize()?;
-        let manifest: Manifest = json(&read(&root.join("Manuscript.json"))?, "Manuscript.json")?;
+        let text = read(&root.join("Manuscript.json"))?;
+        Self::from_manifest(root, local, &text)
+    }
+
+    fn from_manifest(
+        root: std::path::PathBuf,
+        local: Option<&Path>,
+        text: &str,
+    ) -> io::Result<Self> {
+        let manifest: Manifest = json(text, "Manuscript.json")?;
         let kind = manifest.project_kind.unwrap_or_default();
         let valid = match kind {
             Kind::Book => manifest.version == 1 && !manifest.chapters.is_empty(),

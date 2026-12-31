@@ -107,6 +107,8 @@ Each shared checkpoint has a JSON record of its parents, device, time and conten
 
 On open, Lumen keeps local checkpoints from the last day, then hourly samples for a week, daily samples for a month and weekly samples within a 500 MB per-project text budget. Recent history, the latest local versions, pinned copies and unresolved conflict ancestry can exceed that budget. Only the originating device prunes its superseded shared text after 30 days. Ancestry records remain. No filesystem operation establishes that every device has received a revision.
 
+The manuscript and outline use separate checkpoint streams in the same journal. Structural review compares the folder version and a competing checkpoint, keeps new drafts from both and rechecks the files and revision heads before saving. It can recognize JSON conflict copies whose names start with `Manuscript` or `Outline` followed by a space, dash, underscore or opening parenthesis. Source details, shot notes, goals and the private outline may appear in plaintext checkpoint files. Comments, chapter note files and image contents need their own backups.
+
 ### Two-device release check
 
 Use disposable projects on Windows and macOS with Proton Drive, then repeat on two Macs with iCloud Drive. Keep separate backups.
@@ -114,7 +116,8 @@ Use disposable projects on Windows and macOS with Proton Drive, then repeat on t
 1. Sync a two-chapter book and verify that both devices open the same text. Disconnect one device, edit different chapters and reconnect. Check that both edits survive.
 2. Disconnect again, edit the same paragraph on both devices and reconnect. Review both alternatives. Edit the result, quit, reopen, finish resolving and verify both devices converge. Check that a third edit arriving during review survives.
 3. Repeat with a missing draft and a partially downloaded project. Confirm that no empty sheet replaces unavailable text. Restore deliberately after sync settles.
-4. Export the result and inspect it for deleted passages. Repeat the conflict trial with a post and script. Check offline access, keyboard navigation, window sizes and long chapters.
+4. Rename the same chapter differently offline. Add a different draft on each device, set a deadline on one and change the premise on both. Sync, review both comparisons, then verify order, additions, draft text and deadline on both devices after reopening.
+5. Export the result and inspect it for deleted passages. Repeat the conflict trial with a post and script. Check offline access, keyboard navigation, window sizes and long chapters.
 
 ## Stage 4 · Finish a blog post end to end
 

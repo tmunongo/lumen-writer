@@ -171,7 +171,7 @@ impl Project {
                 .remove(usage.ok_or_else(stale)?);
         }
         let sources = serde_json::from_value(book["sources"].clone())?;
-        replace_manifest(&self.root, &original, &book)?;
+        self.replace_manifest(&original, &book)?;
         self.sources = sources;
         Ok(())
     }

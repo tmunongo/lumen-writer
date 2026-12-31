@@ -1346,3 +1346,95 @@ fn selection_actions_preserve_highlights_and_keep_exports_clean(cx: &mut TestApp
     assert!(open().comments.is_empty());
     assert_eq!(open().drafts[0].text, text);
 }
+
+#[gpui_kit::test]
+fn deadlines_validate_persist_and_clear_without_removing_the_goal(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = Project::create(tmp.path(), "Dates", super::Kind::Book, "A", Some(500)).unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("project-goal", cx);
+        w.click("deadline", cx);
+        w.input("2027-02-29", cx);
+        w.press("enter", cx);
+        assert!(view.read(cx).sidebar_form.as_ref().unwrap().error.is_some());
+        w.click("cancel-goal", cx);
+        w.click("project-goal", cx);
+        w.click("deadline", cx);
+        w.input("2028-02-29", cx);
+        w.press("enter", cx);
+        w.click("draft-goal", cx);
+        w.input("200", cx);
+        w.click("deadline", cx);
+        w.input("2028-01-31", cx);
+        w.click("save-goal", cx);
+    })
+    .unwrap();
+    let open = || Project::open(&tmp.path().join("Dates")).unwrap();
+    assert_eq!(open().goal.deadline().as_deref(), Some("2028-02-29"));
+    assert_eq!(
+        open().drafts[0].goal.deadline().as_deref(),
+        Some("2028-01-31")
+    );
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("project-goal", cx);
+        w.click("deadline", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        w.press("backspace", cx);
+        w.click("save-goal", cx);
+    })
+    .unwrap();
+    assert_eq!(open().goal.deadline(), None);
+    assert_eq!(open().goal.words(), Some(500));
+}
+
+#[gpui_kit::test]
+fn project_structure_dialog_preserves_active_sheet_after_reorder(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Move", super::Kind::Book, "A\nB", None).unwrap();
+    p.save_draft(0, "First draft").unwrap();
+    let mut copy: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(p.root().join("Manuscript.json")).unwrap())
+            .unwrap();
+    copy["chapters"].as_array_mut().unwrap().reverse();
+    std::fs::write(
+        p.root().join("Manuscript (conflicted copy).json"),
+        copy.to_string(),
+    )
+    .unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("review-structure", cx);
+        w.render_frame(cx);
+        w.click("later-structure", cx);
+        w.click("review-structure", cx);
+        w.render_frame(cx);
+        w.click(("use-structure", 1usize), cx);
+        assert_eq!(view.read(cx).current, 1);
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "First draft");
+        assert!(
+            view.read(cx)
+                .project
+                .as_ref()
+                .unwrap()
+                .structure_review()
+                .is_none()
+        );
+    })
+    .unwrap();
+    assert_eq!(
+        Project::open(&tmp.path().join("Move")).unwrap().drafts[0].chapter,
+        "B"
+    );
+}

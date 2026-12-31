@@ -629,3 +629,94 @@ impl Editor {
         )
     }
 }
+
+impl Editor {
+    pub(super) fn review_structure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.flush(cx) {
+            return;
+        }
+        self.check_changes(w, cx);
+        let Some(project) = self.project.as_ref() else {
+            return;
+        };
+        let Some(review) = project.structure_review().filter(|r| !r.waiting) else {
+            return;
+        };
+        let review = std::rc::Rc::new(review.clone());
+        let editor = cx.entity();
+        let descriptions = [false, true].map(|side| {
+            let text = review.description(project, side);
+            cx.new(|cx| {
+                TextareaState::new(w, cx)
+                    .soft_wrap(true)
+                    .default_value(text)
+            })
+        });
+        let message = format!(
+            "{} · Both options keep added drafts. Choose which version wins where changes overlap. Draft text stays unchanged.",
+            review.filename()
+        );
+        w.open_dialog(cx, move |dialog, w, _| {
+            let mut panes = div().flex().gap_3().w_full();
+            for (i, (label, action)) in [
+                ("Project folder", "Use folder version"),
+                ("Other checkpoint", "Use other version"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let review = review.clone();
+                let editor = editor.clone();
+                let button =
+                    Button::new(("use-structure", i))
+                        .label(action)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            editor.update(cx, |this, cx| {
+                                let Some(p) = &mut this.project else { return };
+                                let active = p.drafts[this.current].id;
+                                let result = p.resolve_structure(&review, i == 1);
+                                this.current =
+                                    p.drafts.iter().position(|d| d.id == active).unwrap_or(0);
+                                this.error = result.err().map(|e| e.to_string());
+                                this.research = None;
+                                w.set_window_title(&this.window_title());
+                                this.show_draft(this.current, true, w, cx);
+                                this.check_changes(w, cx);
+                            });
+                        });
+                let text = Textarea::new(&descriptions[i])
+                    .aria_label(label)
+                    .readonly(true)
+                    .h((w.viewport_size().height * 0.45).min(px(400.)))
+                    .w_full();
+                panes = panes.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(label),
+                        )
+                        .child(text)
+                        .child(button),
+                );
+            }
+            let later = Button::new("later-structure")
+                .ghost()
+                .label("Review later")
+                .on_click(|_, w, cx| w.close_dialog(cx));
+            dialog
+                .title("Review project structure")
+                .w((w.viewport_size().width - px(48.)).min(px(920.)))
+                .child(div().text_sm().child(message.clone()))
+                .child(panes)
+                .footer(div().flex().justify_end().child(later))
+        });
+    }
+}

@@ -41,17 +41,12 @@ impl Project {
             ));
         }
         notes.insert(key.clone(), text.into());
-        let mut pending = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer_pretty(&mut pending, &notes)?;
-        pending.as_file().sync_all()?;
-        if let Some(old) = original {
-            if !path.symlink_metadata()?.is_file() || read(&path)? != old {
-                return Err(stale());
-            }
-            pending.persist(path)?;
-        } else {
-            pending.persist_noclobber(path)?;
-        }
+        self.write_structure(
+            crate::history::Document::Outline,
+            original.as_deref(),
+            &serde_json::to_value(notes)?,
+            None,
+        )?;
         self.outline.insert(key, text.into());
         Ok(())
     }
@@ -111,7 +106,7 @@ impl Project {
         }
         // Publish the tail first. A crash can duplicate text but never discard the ending.
         create_file(&path, tail.as_bytes())?;
-        replace_manifest(&self.root, &original, &book)?;
+        self.replace_manifest(&original, &book)?;
         let head = head.to_owned();
         self.drafts.insert(
             index + 1,
@@ -186,7 +181,7 @@ impl Project {
             .ok_or_else(stale)?
             .push(item);
         let (id, title) = (target.chapter_id, target.chapter.clone());
-        replace_manifest(&self.root, original, &book)?;
+        self.replace_manifest(original, &book)?;
         let mut moved = self.drafts.remove(index);
         moved.chapter_id = id;
         moved.chapter = title;
@@ -254,7 +249,7 @@ impl Project {
             &folder.join(format!("{}.{format}", id.to_string().to_uppercase())),
             &bytes,
         )?;
-        replace_manifest(&self.root, &original, &book)?;
+        self.replace_manifest(&original, &book)?;
         self.drafts[index].visuals.push(crate::Visual {
             name,
             id,
@@ -279,7 +274,7 @@ impl Project {
             return Err(stale());
         }
         list.remove(image);
-        replace_manifest(&self.root, &original, &book)?;
+        self.replace_manifest(&original, &book)?;
         self.drafts[index].visuals.remove(image);
         Ok(())
     }

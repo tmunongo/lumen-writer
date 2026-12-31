@@ -13,6 +13,10 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+mod structure;
+pub(crate) use structure::Document;
+pub use structure::StructureReview;
+
 const DAY: i64 = 86400;
 
 fn now() -> i64 {
@@ -74,6 +78,7 @@ pub(super) struct History {
     device: Uuid,
     project: Uuid,
     states: HashMap<Uuid, State>,
+    structure: Option<StructureReview>,
 }
 
 fn sql<T>(result: rusqlite::Result<T>) -> io::Result<T> {
@@ -136,6 +141,7 @@ impl History {
             project,
             shared: root.join("Revisions"),
             states: HashMap::new(),
+            structure: None,
         })
     }
 
@@ -527,7 +533,9 @@ impl Project {
             return Ok(());
         }
         let _guard = self.lock()?;
+        let review = self.inspect_structure()?;
         let h = self.history.as_mut().unwrap();
+        h.structure = review;
         let sheets = self.root.join("Sheets");
         if !sheets.symlink_metadata()?.is_dir() {
             return Err(invalid("Invalid Sheets folder."));

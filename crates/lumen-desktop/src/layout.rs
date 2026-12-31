@@ -607,8 +607,20 @@ impl Editor {
             .p_2()
             .child(section(title))
             .child(Input::new(&form.input).id(field).aria_label(title).small())
-            .when(matches!(form.action, SidebarAction::Goal(_)), |v| {
-                v.child(div().text_xs().child("Leave blank to remove the goal."))
+            .when_some(form.deadline.as_ref(), |v, date| {
+                v.child(section("Deadline (optional)"))
+                    .child(
+                        Input::new(date)
+                            .id("deadline")
+                            .aria_label("Deadline, YYYY-MM-DD")
+                            .small()
+                            .cleanable(true),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .child("Clear both fields to remove the goal."),
+                    )
             })
             .when_some(form.error.clone(), |d, e| {
                 d.child(div().text_xs().text_color(cx.theme().danger).child(e))
@@ -721,7 +733,10 @@ impl Editor {
                                     .bg(color),
                             ),
                     )
-                    .child(div().px_3().text_xs().child(status));
+                    .child(div().px_3().text_xs().child(status))
+                    .when_some(goal.deadline(), |v, date| {
+                        v.child(div().px_3().text_xs().child(format!("Due {date}")))
+                    });
             }
         }
         panel
@@ -1369,6 +1384,37 @@ impl Editor {
             .flex()
             .flex_col()
             .when(!self.focus, |v| v.child(toolbar))
+            .when_some(
+                self.project.as_ref().and_then(Project::structure_review),
+                |v, review| {
+                    v.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .bg(rgba(0xe5a22324))
+                            .child(div().flex_1().text_sm().child(if review.waiting {
+                                "Waiting for project versions to finish syncing."
+                            } else {
+                                "Project structure changed on another device or in this folder."
+                            }))
+                            .child(
+                                Button::new("review-structure")
+                                    .small()
+                                    .label(if review.waiting {
+                                        "Check again"
+                                    } else {
+                                        "Review structure"
+                                    })
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.review_structure(w, cx)),
+                                    ),
+                            ),
+                    )
+                },
+            )
             .when(
                 !self.later
                     && self

@@ -30,6 +30,7 @@ pub(super) enum SidebarAction {
 
 pub(super) struct SidebarForm {
     pub action: SidebarAction,
+    pub deadline: Option<Entity<InputState>>,
     pub input: Entity<InputState>,
     pub error: Option<String>,
 }
@@ -224,7 +225,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn window_title(&self) -> String {
+    pub(super) fn window_title(&self) -> String {
         self.project.as_ref().map_or_else(
             || "Lumen · Unsaved practice draft".into(),
             |p| {
@@ -305,7 +306,18 @@ impl Editor {
             v.focus(window, cx);
             v.select_all(window, cx);
         });
+        let deadline = if let SidebarAction::Goal(index) = action {
+            let goal = index.map_or(&project.goal, |i| &project.drafts[i].goal);
+            Some(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("YYYY-MM-DD")
+                    .default_value(goal.deadline().unwrap_or_default())
+            }))
+        } else {
+            None
+        };
         self.sidebar_form = Some(SidebarForm {
+            deadline,
             action,
             input,
             error: None,
@@ -320,8 +332,15 @@ impl Editor {
         if save && let (Some(form), Some(project)) = (&mut self.sidebar_form, &mut self.project) {
             let value = form.input.read(cx).value();
             let result = match form.action {
-                SidebarAction::Goal(index) => parse_goal(&value)
-                    .and_then(|n| project.set_word_goal(index, n).map_err(|e| e.to_string())),
+                SidebarAction::Goal(index) => parse_goal(&value).and_then(|n| {
+                    project
+                        .update_goal(
+                            index,
+                            n,
+                            Some(&form.deadline.as_ref().unwrap().read(cx).value()),
+                        )
+                        .map_err(|e| e.to_string())
+                }),
                 SidebarAction::Headline => project
                     .edit_draft(self.current, DraftEdit::Headline(&value))
                     .map(|_| window.set_window_title(&format!("{} · Lumen", project.title)))
@@ -669,10 +688,12 @@ impl Editor {
         let key = &event.keystroke;
         let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
         let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
-        let editing_form = self
-            .sidebar_form
-            .as_ref()
-            .is_some_and(|g| g.input.read(cx).focus_handle(cx).is_focused(w));
+        let editing_form = self.sidebar_form.as_ref().is_some_and(|g| {
+            g.input.read(cx).focus_handle(cx).is_focused(w)
+                || g.deadline
+                    .as_ref()
+                    .is_some_and(|d| d.read(cx).focus_handle(cx).is_focused(w))
+        });
         match (cmd, key.key.as_str()) {
             (true, "q") => self.request_quit(cx),
             (false, "escape") if self.history.is_some() => self.close_history(w, cx),

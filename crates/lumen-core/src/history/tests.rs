@@ -276,3 +276,113 @@ fn checkpoint_arriving_before_markdown_cannot_be_overwritten_by_a_dirty_editor()
     assert_eq!(r.current, "Incoming");
     assert!(r.conflict);
 }
+
+#[test]
+fn structure_recovery_preserves_additions_and_independent_edits_on_both_devices() {
+    use crate::{DraftEdit, OutlineTarget};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut a = book(root);
+    a.save_outline(0, OutlineTarget::Premise, "Original")
+        .unwrap();
+    let other = root.join("Mac");
+    copy(a.root(), &other);
+    let mut b = Project::open_with_history(&other, &root.join("b")).unwrap();
+    a.edit_draft(0, DraftEdit::Rename("Windows")).unwrap();
+    a.update_goal(None, Some(250), Some("2028-02-29")).unwrap();
+    a.import_draft("Left", "Left draft").unwrap();
+    a.save_outline(0, OutlineTarget::Premise, "Left premise")
+        .unwrap();
+    a.save_outline(0, OutlineTarget::Sheet, "Private synopsis")
+        .unwrap();
+    b.edit_draft(0, DraftEdit::Rename("Mac")).unwrap();
+    b.edit_draft(1, DraftEdit::Rename("Remote change")).unwrap();
+    b.import_draft("Right", "Right draft").unwrap();
+    b.save_outline(0, OutlineTarget::Premise, "Right premise")
+        .unwrap();
+    copy(&other, a.root());
+    let mut a = Project::open_with_history(a.root(), &root.join("local")).unwrap();
+    let review = a.structure_review().unwrap().clone();
+    assert!(review.description(&a, true).contains("Windows"));
+    assert!(a.add_draft("Blocked").is_err());
+    write(&mut a, 0, "Still writing");
+    a.resolve_structure(&review, true).unwrap();
+    assert_eq!(a.drafts[0].chapter, "Windows");
+    assert_eq!(a.drafts[1].chapter, "Remote change");
+    assert_eq!(a.goal.deadline().as_deref(), Some("2028-02-29"));
+    assert_eq!(a.drafts.len(), 4);
+    assert_eq!(a.drafts[2].text, "Left draft");
+    assert_eq!(a.drafts[3].text, "Right draft");
+    assert_eq!(a.drafts[0].text, "Still writing");
+    let outline = a.structure_review().unwrap().clone();
+    assert_eq!(outline.filename(), "Outline.json");
+    a.resolve_structure(&outline, false).unwrap();
+    assert_eq!(a.outline["premise"], "Right premise");
+    assert_eq!(
+        a.outline[&OutlineTarget::Sheet.key(&a.drafts[0])],
+        "Private synopsis"
+    );
+    assert!(a.structure_review().is_none());
+    copy(a.root(), &other);
+    let b = Project::open_with_history(&other, &root.join("b")).unwrap();
+    assert!(b.structure_review().is_none());
+    assert_eq!(b.drafts[0].chapter, "Windows");
+    assert_eq!(b.drafts.len(), 4);
+}
+
+#[test]
+fn structure_review_rejects_changes_during_comparison_and_recognizes_provider_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = book(tmp.path());
+    let file = p.root().join("Manuscript.json");
+    let mut book: serde_json::Value = serde_json::from_str(&read(&file).unwrap()).unwrap();
+    book["title"] = "Conflict".into();
+    fs::write(
+        p.root().join("Manuscript (conflicted copy).json"),
+        book.to_string(),
+    )
+    .unwrap();
+    p.scan(None).unwrap();
+    let review = p.structure_review().unwrap().clone();
+    book["title"] = "New change".into();
+    fs::write(&file, book.to_string()).unwrap();
+    assert!(p.resolve_structure(&review, true).is_err());
+    assert_eq!(read(&file).unwrap(), book.to_string());
+    p.scan(None).unwrap();
+    for _ in 0..2 {
+        let r = p.structure_review().unwrap().clone();
+        p.resolve_structure(&r, false).unwrap();
+    }
+    p.scan(None).unwrap();
+    assert!(p.structure_review().is_none());
+}
+
+#[test]
+fn incomplete_structure_checkpoint_blocks_metadata_writes_but_allows_drafting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = book(tmp.path());
+    let other = tmp.path().join("Other");
+    copy(a.root(), &other);
+    let mut b = Project::open_with_history(&other, &tmp.path().join("other-local")).unwrap();
+    a.edit_draft(0, crate::DraftEdit::Rename("New chapter"))
+        .unwrap();
+    let key = Uuid::nil();
+    let records = a.history().unwrap().records(key).unwrap();
+    let latest = tips(&records)[0];
+    let dir = PathBuf::from("Revisions").join(key.to_string());
+    let meta = dir.join(format!("{}.json", latest.id));
+    fs::copy(a.root().join(&meta), b.root().join(&meta)).unwrap();
+    b.scan(None).unwrap();
+    let review = b.structure_review().unwrap().clone();
+    assert!(review.waiting);
+    assert!(b.resolve_structure(&review, false).is_err());
+    assert!(b.set_word_goal(None, Some(99)).is_err());
+    write(&mut b, 0, "Draft while downloading");
+    copy(&a.root().join(&dir), &other.join(&dir));
+    b.scan(None).unwrap();
+    let review = b.structure_review().unwrap().clone();
+    assert!(!review.waiting);
+    b.resolve_structure(&review, true).unwrap();
+    assert_eq!(b.drafts[0].chapter, "New chapter");
+    assert_eq!(b.drafts[0].text, "Draft while downloading");
+}

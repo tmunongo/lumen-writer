@@ -84,18 +84,6 @@ fn sheet_mut(book: &mut Value, id: Uuid) -> io::Result<&mut Value> {
         .ok_or_else(stale)
 }
 
-fn replace_manifest(root: &Path, original: &str, book: &Value) -> io::Result<()> {
-    let path = root.join("Manuscript.json");
-    let mut pending = NamedTempFile::new_in(root)?;
-    serde_json::to_writer_pretty(&mut pending, book)?;
-    pending.as_file().sync_all()?;
-    if read(&path)? != original {
-        return Err(stale());
-    }
-    pending.persist(&path)?;
-    Ok(())
-}
-
 fn validate_goal(target: Option<i64>) -> io::Result<()> {
     if target.is_some_and(|n| n <= 0) {
         return Err(invalid("Enter a word goal greater than zero."));
@@ -104,6 +92,15 @@ fn validate_goal(target: Option<i64>) -> io::Result<()> {
 }
 
 impl Project {
+    fn replace_manifest(&self, original: &str, book: &Value) -> io::Result<()> {
+        self.write_structure(
+            crate::history::Document::Manuscript,
+            Some(original),
+            book,
+            None,
+        )
+    }
+
     pub fn writable(&self) -> bool {
         self.marker.is_some()
     }
@@ -242,6 +239,11 @@ impl Project {
     }
 
     fn checked_outline(&self) -> io::Result<(String, Value)> {
+        if self.structure_review().is_some_and(|r| r.blocks_manifest()) {
+            return Err(invalid(
+                "Review the project structure before making this change.",
+            ));
+        }
         let (original, book) = self.current_manifest()?;
         if (self.kind == Kind::BlogPost && book["projectKind"] != "blogPost")
             || (self.kind == Kind::YoutubeScript && book["projectKind"] != "youtubeScript")
@@ -289,14 +291,14 @@ impl Project {
                 }
                 let title = self.valid_title(title)?;
                 book["title"] = json!(title);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 self.title = title.into();
                 return Ok(index);
             }
             DraftEdit::RenameSheet(title) if is_book => {
                 let title = self.valid_title(title)?;
                 sheet_mut(&mut book, draft.id)?["title"] = json!(title);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 self.drafts[index].title = title.into();
                 return Ok(index);
             }
@@ -325,7 +327,7 @@ impl Project {
             DraftEdit::Rename(title) => {
                 let title = self.valid_title(title)?;
                 item["title"] = json!(title);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 if is_book {
                     let id = draft.chapter_id;
                     for d in self.drafts.iter_mut().filter(|d| d.chapter_id == id) {
@@ -361,7 +363,7 @@ impl Project {
                     index
                 };
                 items.swap(at, to);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 if up {
                     self.drafts[start - distance..start + count].rotate_right(count);
                     return Ok(index - distance);
@@ -374,7 +376,7 @@ impl Project {
                     return Err(stale());
                 }
                 item["publishHeading"] = json!(!draft.publish_heading);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 self.drafts[index].publish_heading = !draft.publish_heading;
             }
             DraftEdit::ShotNotes(notes) if self.kind == Kind::YoutubeScript => {
@@ -382,7 +384,7 @@ impl Project {
                     return Err(stale());
                 }
                 item["shotNotes"] = json!(notes);
-                replace_manifest(&self.root, &original, &book)?;
+                self.replace_manifest(&original, &book)?;
                 self.drafts[index].shot_notes = Some(notes.into());
             }
             _ => return Err(invalid("This action is unavailable for this project.")),
@@ -426,7 +428,7 @@ impl Project {
         // Publish the sheet first so a crash can only leave an unreferenced file.
         let path = folder.join(format!("{}.md", file.to_string().to_uppercase()));
         create_file(&path, text.as_bytes())?;
-        replace_manifest(&self.root, &original, &book)?;
+        self.replace_manifest(&original, &book)?;
         self.drafts.push(super::Draft {
             path,
             visuals: Vec::new(),
@@ -445,29 +447,64 @@ impl Project {
     }
 
     pub fn set_word_goal(&mut self, index: Option<usize>, target: Option<i64>) -> io::Result<()> {
+        self.update_goal(index, target, None)
+    }
+
+    pub fn update_goal(
+        &mut self,
+        index: Option<usize>,
+        target: Option<i64>,
+        deadline: Option<&str>,
+    ) -> io::Result<()> {
         validate_goal(target)?;
+        let date = match deadline.map(str::trim) {
+            Some(s) if !s.is_empty() => {
+                if target.is_none() {
+                    return Err(invalid("Enter a word goal or clear the deadline."));
+                }
+                let d = s
+                    .parse::<jiff::civil::Date>()
+                    .ok()
+                    .filter(|d| d.year() > 0 && d.to_string() == s)
+                    .ok_or_else(|| invalid("Enter a valid date as YYYY-MM-DD."))?;
+                Some(json!({"year":d.year(),"month":d.month(),"day":d.day()}))
+            }
+            _ => None,
+        };
         let _guard = self.lock()?;
         let (original, mut book) = self.current_manifest()?;
         let (goal, node) = if let Some(index) = index {
-            let draft = self.drafts.get_mut(index).ok_or_else(stale)?;
+            let draft = self.drafts.get(index).ok_or_else(stale)?;
             let sheet = sheet_mut(&mut book, draft.id)?;
-            (&mut draft.goal, sheet)
+            (&draft.goal, sheet)
         } else {
-            (&mut self.goal, &mut book)
+            (&self.goal, &mut book)
         };
         if !goal.editable() || node.get("writingGoal").filter(|v| !v.is_null()) != goal.0.as_ref() {
             return Err(stale());
         }
         if let Some(words) = target {
             node["writingGoal"]["words"] = words.into();
+            if let Some(date) = date {
+                node["writingGoal"]["deadline"] = date;
+            } else if deadline.is_some() {
+                node["writingGoal"]
+                    .as_object_mut()
+                    .ok_or_else(stale)?
+                    .remove("deadline");
+            }
         } else {
             node.as_object_mut()
                 .ok_or_else(stale)?
                 .remove("writingGoal");
         }
         let next = node.get("writingGoal").cloned();
-        replace_manifest(&self.root, &original, &book)?;
-        goal.0 = next;
+        self.replace_manifest(&original, &book)?;
+        if let Some(i) = index {
+            self.drafts[i].goal.0 = next;
+        } else {
+            self.goal.0 = next;
+        }
         Ok(())
     }
 
@@ -577,7 +614,7 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(last["sheets"][0].take());
-        replace_manifest(p.root(), &original, &book).unwrap();
+        p.replace_manifest(&original, &book).unwrap();
         p = Project::open(p.root()).unwrap();
         let mut stale = Project::open(p.root()).unwrap();
         let id = p.drafts[2].id;

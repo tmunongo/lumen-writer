@@ -44,7 +44,11 @@ If two devices changed a draft, look for **Review** in the sidebar. Lumen protec
 2. **Use passage** takes the wording from either pane. Edit **Result** directly to combine the two. **Back to writing** saves the unfinished comparison on this device.
 3. **Save resolution** publishes the result to the draft. **Keep both** keeps the current draft and saves the alternative as a separate `Recovered draft - <id>.md` file in the project folder. If the file changes again, reopen history to review the new version.
 
-**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. History covers draft text. Back up the whole folder to protect notes, comments, sources, structure and images.
+### Review changes to project structure
+
+If devices disagree about chapter order, titles, goals or outline entries, select **Review structure**. Compare the proposed results side by side. Both keep added drafts. Lumen combines independent field changes when a shared earlier version is available. Choose which side to use for overlapping edits, or select **Review later** and continue drafting. Review manuscript and outline conflicts separately. Let pending downloads finish before deciding.
+
+**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. Checkpoints also contain project metadata, source details and outline notes. Back up the whole folder to protect notes, comments and images.
 
 ## Write and export
 
@@ -54,7 +58,7 @@ Choose **Import Markdown** from the same menu to append a UTF-8 Markdown file as
 
 For posts, **Edit headline** changes the published title and leaves the folder name alone. For scripts, **Attach reference image** copies a PNG or JPEG into the project. The HTML shooting copy embeds it. Detaching removes it from the beat and keeps the file in the project folder.
 
-Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Set separate word goals for the project and the current draft. Open **Preview** to review the text before exporting.
+Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Select a project or draft word goal to set a target and optional deadline in YYYY-MM-DD format. Clear the date to remove the deadline or clear both fields to remove the goal. Open **Preview** to review the text before exporting.
 
 In **Preview**, choose **Read through** to read every draft in order, including chapters excluded from compilation. **Open draft** returns to the editor. Select **Prose checks** to find repeated words and phrases, common English adverbs and sentences of 32 words or more. Select a finding to work on the passage. Reading estimates use 250 words per minute for books and posts and 150 for narration.
 
