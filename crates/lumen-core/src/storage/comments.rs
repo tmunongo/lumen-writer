@@ -49,6 +49,13 @@ impl Project {
     ) -> io::Result<()> {
         let _guard = self.lock()?;
         self.checked_outline()?;
+        self.change_comments_locked(edit)
+    }
+
+    pub(super) fn change_comments_locked(
+        &mut self,
+        edit: impl FnOnce(&Self, &mut Vec<Value>) -> io::Result<()>,
+    ) -> io::Result<()> {
         let path = self.root.join("Revision Notes.json");
         let original = optional(&path)?;
         let mut records: Value = serde_json::from_str(original.as_deref().unwrap_or("[]"))?;

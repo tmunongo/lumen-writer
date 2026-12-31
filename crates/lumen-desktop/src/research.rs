@@ -17,6 +17,7 @@ pub(super) enum Panel {
 pub(super) enum Edit {
     Note,
     Shot,
+    Outline(lumen_core::OutlineTarget),
     Comment(Option<usize>),
     Resolve(usize),
     Source(Option<usize>),
@@ -338,8 +339,10 @@ impl Editor {
         let sheet = p.drafts[draft].id;
         let book = p.kind == Kind::Book;
         let fields = match edit {
-            Edit::Note | Edit::Shot => {
-                let note = if matches!(edit, Edit::Shot) {
+            Edit::Note | Edit::Shot | Edit::Outline(_) => {
+                let note = if let Edit::Outline(target) = edit {
+                    p.outline.get(&target.key(&p.drafts[draft])).cloned()
+                } else if matches!(edit, Edit::Shot) {
                     p.drafts[draft].shot_notes.clone()
                 } else {
                     p.notes.get(&chapter).cloned()
@@ -405,6 +408,14 @@ impl Editor {
             Edit::Comment(Some(_)) => ("Edit comment", "Save comment"),
             Edit::Resolve(_) => ("Resolve comment?", "Resolve"),
             Edit::Note if !book => ("Project notes", "Save notes"),
+            Edit::Outline(target) => (
+                match target {
+                    lumen_core::OutlineTarget::Premise => "Manuscript premise",
+                    lumen_core::OutlineTarget::Chapter => "Chapter synopsis",
+                    lumen_core::OutlineTarget::Sheet => "Sheet synopsis",
+                },
+                "Save",
+            ),
             Edit::Shot => ("Shot notes", "Save notes"),
             Edit::Note => ("Chapter notes", "Save notes"),
             Edit::Source(None) => ("New source", "Save source"),
@@ -504,6 +515,9 @@ impl Fields {
 
     fn save(&self, project: &mut Project, draft: usize, cx: &App) -> std::io::Result<()> {
         match self {
+            Self::Text(Edit::Outline(target), note) => {
+                project.save_outline(draft, *target, &note.read(cx).value())
+            }
             Self::Text(Edit::Shot, note) => project
                 .edit_draft(draft, DraftEdit::ShotNotes(&note.read(cx).value()))
                 .map(|_| ()),

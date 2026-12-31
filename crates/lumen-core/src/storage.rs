@@ -8,11 +8,16 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 mod comments;
+mod manuscript;
+pub use manuscript::OutlineTarget;
 pub(crate) mod research;
 
 #[derive(Clone, Copy)]
 pub enum DraftEdit<'a> {
     Rename(&'a str),
+    RenameSheet(&'a str),
+    Headline(&'a str),
+    MoveSheet(usize),
     MoveUp,
     MoveDown,
     ToggleHeading,
@@ -66,6 +71,17 @@ fn stale() -> io::Error {
 
 fn matches_id(v: &Value, id: Uuid) -> bool {
     v["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()) == Some(id)
+}
+
+fn sheet_mut(book: &mut Value, id: Uuid) -> io::Result<&mut Value> {
+    book["chapters"]
+        .as_array_mut()
+        .ok_or_else(stale)?
+        .iter_mut()
+        .filter_map(|c| c["sheets"].as_array_mut())
+        .flatten()
+        .find(|s| matches_id(s, id))
+        .ok_or_else(stale)
 }
 
 fn replace_manifest(root: &Path, original: &str, book: &Value) -> io::Result<()> {
@@ -266,6 +282,29 @@ impl Project {
         let (original, mut book) = self.checked_outline()?;
         let draft = self.drafts.get(index).ok_or_else(stale)?;
         let is_book = self.kind == Kind::Book;
+        match edit {
+            DraftEdit::Headline(title) if self.kind == Kind::BlogPost => {
+                if book["title"] != self.title {
+                    return Err(stale());
+                }
+                let title = self.valid_title(title)?;
+                book["title"] = json!(title);
+                replace_manifest(&self.root, &original, &book)?;
+                self.title = title.into();
+                return Ok(index);
+            }
+            DraftEdit::RenameSheet(title) if is_book => {
+                let title = self.valid_title(title)?;
+                sheet_mut(&mut book, draft.id)?["title"] = json!(title);
+                replace_manifest(&self.root, &original, &book)?;
+                self.drafts[index].title = title.into();
+                return Ok(index);
+            }
+            DraftEdit::MoveSheet(to) if is_book => {
+                return self.move_sheet(index, to, &original, book);
+            }
+            _ => {}
+        }
         let (items, at) = if is_book {
             let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
             let at = chapters
@@ -352,6 +391,10 @@ impl Project {
     }
 
     pub fn add_draft(&mut self, title: &str) -> io::Result<usize> {
+        self.import_draft(title, "")
+    }
+
+    pub fn import_draft(&mut self, title: &str, text: &str) -> io::Result<usize> {
         let title = self.valid_title(title)?;
         let _guard = self.lock()?;
         let (original, mut book) = self.checked_outline()?;
@@ -380,9 +423,9 @@ impl Project {
                 (first.chapter_id, first.chapter.as_str(), title)
             }
         };
-        // Publish the sheet first so a crash can only leave an unreferenced empty file.
+        // Publish the sheet first so a crash can only leave an unreferenced file.
         let path = folder.join(format!("{}.md", file.to_string().to_uppercase()));
-        create_file(&path, b"")?;
+        create_file(&path, text.as_bytes())?;
         replace_manifest(&self.root, &original, &book)?;
         self.drafts.push(super::Draft {
             path,
@@ -392,8 +435,8 @@ impl Project {
             file,
             chapter: chapter_title.into(),
             title: sheet_title.into(),
-            text: String::new(),
-            words: 0,
+            text: text.into(),
+            words: text.split_whitespace().count(),
             goal: Default::default(),
             shot_notes: None,
             publish_heading: false,
@@ -407,14 +450,7 @@ impl Project {
         let (original, mut book) = self.current_manifest()?;
         let (goal, node) = if let Some(index) = index {
             let draft = self.drafts.get_mut(index).ok_or_else(stale)?;
-            let sheet = book["chapters"]
-                .as_array_mut()
-                .ok_or_else(stale)?
-                .iter_mut()
-                .filter_map(|chapter| chapter["sheets"].as_array_mut())
-                .flatten()
-                .find(|sheet| matches_id(sheet, draft.id))
-                .ok_or_else(stale)?;
+            let sheet = sheet_mut(&mut book, draft.id)?;
             (&mut draft.goal, sheet)
         } else {
             (&mut self.goal, &mut book)

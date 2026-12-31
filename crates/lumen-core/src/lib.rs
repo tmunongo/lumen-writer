@@ -4,10 +4,11 @@ pub mod format;
 pub mod history;
 pub mod prose;
 mod publication;
+pub mod revision;
 mod storage;
 pub mod templates;
-pub use storage::DraftEdit;
 pub use storage::research::{Source, SourceDetails};
+pub use storage::{DraftEdit, OutlineTarget};
 
 use serde::Deserialize;
 use std::{

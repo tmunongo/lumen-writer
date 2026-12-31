@@ -18,6 +18,7 @@ enum Export {
 
 pub(super) struct Preview {
     panel: Option<compile::Panel>,
+    reading: Option<Reading>,
     saving: bool,
     status: Option<String>,
     pub(super) text: SharedString,
@@ -73,6 +74,7 @@ impl Editor {
         focus.focus(w, cx);
         self.preview = Some(Preview {
             panel,
+            reading: None,
             saving: false,
             status: None,
             text,
@@ -98,6 +100,44 @@ impl Editor {
         preview: &Preview,
         cx: &mut Context<Self>,
     ) -> TitleBar {
+        if let Some(reading) = &preview.reading {
+            return bar
+                .child(
+                    layout::titlebar_button("back-preview")
+                        .ghost()
+                        .label("Back to preview")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.preview.as_mut().unwrap().reading = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_center()
+                        .text_sm()
+                        .child(reading.duration.clone()),
+                )
+                .child(
+                    layout::titlebar_button("checks")
+                        .ghost()
+                        .selected(reading.checks)
+                        .label(format!("Prose checks ({})", reading.count))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let reading = this.preview.as_mut().unwrap().reading.as_mut().unwrap();
+                            reading.checks = !reading.checks;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div().mx_3().child(
+                        layout::titlebar_button("done-preview")
+                            .primary()
+                            .label("Done")
+                            .on_click(cx.listener(|this, _, w, cx| this.close_preview(w, cx))),
+                    ),
+                );
+        }
         bar = bar.child(
             div()
                 .flex_1()
@@ -145,6 +185,20 @@ impl Editor {
                 );
             }
         }
+        if self.project.is_some() {
+            bar = bar.child(
+                layout::titlebar_button("read-through")
+                    .ghost()
+                    .disabled(preview.saving)
+                    .label("Read through")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let (Some(p), Some(preview)) = (&this.project, &mut this.preview) {
+                            preview.reading = Some(Reading::new(p));
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
         bar.child(div().flex_1())
             .child(div().occlude().child(self.export_menu(preview, cx)))
             .child(
@@ -159,6 +213,9 @@ impl Editor {
     }
 
     pub(super) fn preview_page(&self, preview: &Preview, cx: &mut Context<Self>) -> Div {
+        if let Some(reading) = &preview.reading {
+            return self.reading_page(preview, reading, cx);
+        }
         let panel = preview.panel.as_ref();
         let visible = panel.filter(|p| p.visible);
         let error = panel.and_then(|p| p.error.clone());
@@ -387,5 +444,155 @@ impl Editor {
             });
         })
         .detach();
+    }
+}
+
+struct Reading {
+    drafts: Vec<(SharedString, Vec<lumen_core::revision::Finding>)>,
+    checks: bool,
+    count: usize,
+    duration: String,
+}
+
+impl Reading {
+    fn new(p: &Project) -> Self {
+        let mut words = 0usize;
+        let mut count = 0;
+        let drafts = p
+            .drafts
+            .iter()
+            .map(|d| {
+                let text = d.reading_text();
+                words += text.split_whitespace().count();
+                let findings = lumen_core::revision::examine(&d.text);
+                count += findings.len();
+                (text.into(), findings)
+            })
+            .collect();
+        let (speed, label) = if p.kind == Kind::YoutubeScript {
+            (150, "narration")
+        } else {
+            (250, "read")
+        };
+        let seconds = (words * 60).div_ceil(speed);
+        Self {
+            drafts,
+            checks: false,
+            count,
+            duration: format!(
+                "{words} words · ~{}:{:02} {label}",
+                seconds / 60,
+                seconds % 60
+            ),
+        }
+    }
+}
+
+impl Editor {
+    fn reading_page(&self, preview: &Preview, reading: &Reading, cx: &mut Context<Self>) -> Div {
+        let p = self.project.as_ref().unwrap();
+        let mut body = div().max_w(px(680.)).w_full().py_6();
+        let mut checks = div()
+            .id("findings")
+            .w(px(270.))
+            .flex_shrink_0()
+            .h_full()
+            .overflow_y_scroll()
+            .p_4()
+            .text_sm();
+        if reading.count == 0 {
+            checks = checks.child("No long sentences, repeated wording or common adverbs found.");
+        }
+        let mut number = 0usize;
+        for (i, (text, findings)) in reading.drafts.iter().enumerate() {
+            let d = &p.drafts[i];
+            let title = if p.kind == Kind::Book {
+                format!("{} · {}", d.chapter, d.title)
+            } else {
+                d.title.clone()
+            };
+            body = body
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .mt_5()
+                        .mb_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(title.clone())
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            Button::new(("read-draft", i))
+                                .ghost()
+                                .small()
+                                .label("Open draft")
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.close_preview(w, cx);
+                                    this.navigate(i, w, cx);
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .font_family("Georgia")
+                        .text_size(px(18.))
+                        .line_height(px(30.))
+                        .child(text.clone()),
+                );
+            if reading.checks && !findings.is_empty() {
+                checks = checks.child(
+                    div()
+                        .mt_3()
+                        .mb_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                );
+                for f in findings {
+                    let range = f.range.clone();
+                    let label = format!("{} · {}", f.label, &d.text[range.clone()]);
+                    checks = checks.child(
+                        Button::new(("finding", number))
+                            .ghost()
+                            .small()
+                            .w_full()
+                            .accessibility_label(label.clone())
+                            .child(div().w_full().truncate().child(label))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.close_preview(w, cx);
+                                let before = this.project.as_ref().unwrap().drafts[i].text.clone();
+                                this.navigate(i, w, cx);
+                                if this.current == i
+                                    && this.field.read(cx).value().as_ref() == before
+                                {
+                                    this.field.update(cx, |v, cx| {
+                                        v.set_selected_range(range.clone(), cx)
+                                    });
+                                }
+                            })),
+                    );
+                    number += 1;
+                }
+            }
+        }
+        div()
+            .track_focus(&preview.focus)
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .when(reading.checks, |v| v.child(checks))
+            .child(
+                self.paper(cx).child(
+                    div()
+                        .id("continuous-reader")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .px_8()
+                        .child(div().flex().justify_center().child(body)),
+                ),
+            )
     }
 }

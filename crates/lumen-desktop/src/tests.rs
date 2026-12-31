@@ -1232,3 +1232,53 @@ fn templates_reuse_structure_without_copying_writing(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn reading_checks_open_the_original_passage_across_chapters(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Tide", super::Kind::Book, "Start\nEnd", None).unwrap();
+    p.save_draft(0, "One.").unwrap();
+    p.save_draft(1, "🌊 The the tide.").unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("preview", cx);
+        w.click("read-through", cx);
+        w.click("checks", cx);
+        w.click(("finding", 0usize), cx);
+        assert!(view.read(cx).preview.is_none());
+        assert_eq!(view.read(cx).current, 1);
+        assert_eq!(
+            view.read(cx).field.read(cx).selected_value().as_ref(),
+            "the"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn sheet_actions_split_and_focus_the_new_draft(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Tide", super::Kind::Book, "Start\nEnd", None).unwrap();
+    p.save_draft(0, "One. Two.").unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        view.read(cx)
+            .field
+            .clone()
+            .update(cx, |v, cx| v.set_selected_range(5..5, cx));
+        w.click("draft-actions", cx);
+        w.click(7usize, cx);
+        w.input("Part two", cx);
+        w.press("enter", cx);
+        assert_eq!(view.read(cx).current, 1);
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "Two.");
+        w.input("More ", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let p = Project::open(&tmp.path().join("Tide")).unwrap();
+    assert_eq!(p.drafts[0].text, "One. ");
+    assert_eq!(p.drafts[1].title, "Part two");
+}

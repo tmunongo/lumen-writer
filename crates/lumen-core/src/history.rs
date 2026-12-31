@@ -607,6 +607,10 @@ impl Project {
 
     pub fn save_draft(&mut self, index: usize, text: &str) -> io::Result<SaveOutcome> {
         let _guard = self.lock()?;
+        self.save_locked(index, text)
+    }
+
+    pub(super) fn save_locked(&mut self, index: usize, text: &str) -> io::Result<SaveOutcome> {
         let draft = self
             .drafts
             .get_mut(index)

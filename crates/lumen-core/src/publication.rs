@@ -55,6 +55,12 @@ impl Project {
     }
 }
 
+impl crate::Draft {
+    pub fn reading_text(&self) -> String {
+        spoken(&self.text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

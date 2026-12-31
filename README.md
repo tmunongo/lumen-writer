@@ -50,7 +50,13 @@ If two devices changed a draft, look for **Review** in the sidebar. Lumen protec
 
 Use the **…** menu on the selected chapter, section or beat to rename it or move it up or down. For blog posts, choose **Publish as subheading** to include a section title in the article. For scripts, choose **Shot notes** to add cues to the shooting copy.
 
+Choose **Import Markdown** from the same menu to append a UTF-8 Markdown file as a new chapter, section or beat. For books, place the caret between passages and choose **Split sheet at caret**. Name the new sheet, then use **Move sheet to** to place it at the end of another chapter. Each chapter needs at least one sheet. The menu also lets you edit the manuscript premise and private chapter and sheet synopses.
+
+For posts, **Edit headline** changes the published title and leaves the folder name alone. For scripts, **Attach reference image** copies a PNG or JPEG into the project. The HTML shooting copy embeds it. Detaching removes it from the beat and keeps the file in the project folder.
+
 Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Set separate word goals for the project and the current draft. Open **Preview** to review the text before exporting.
+
+In **Preview**, choose **Read through** to read every draft in order, including chapters excluded from compilation. **Open draft** returns to the editor. Select **Prose checks** to find repeated words and phrases, common English adverbs and sentences of 32 words or more. Select a finding to work on the passage. Reading estimates use 250 words per minute for books and posts and 150 for narration.
 
 Open **Research** to keep notes, comment on selected text, or find every use of a source. Books have chapter notes and publish citations. Posts and scripts share notes across the project and keep references out of exports. Comments stay private in every format. Anyone with the project folder can read this material.
 

@@ -539,6 +539,27 @@ impl Editor {
 
     fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
         let (title, field, cancel, submit, label) = match form.action {
+            SidebarAction::Split(_) => (
+                "Split at caret",
+                "sheet-title",
+                "cancel-sheet",
+                "save-sheet",
+                "Split",
+            ),
+            SidebarAction::RenameSheet => (
+                "Rename sheet",
+                "sheet-title",
+                "cancel-sheet",
+                "save-sheet",
+                "Save",
+            ),
+            SidebarAction::Headline => (
+                "Post headline",
+                "headline",
+                "cancel-headline",
+                "save-headline",
+                "Save",
+            ),
             SidebarAction::Rename => (
                 "Rename",
                 "draft-title",
@@ -722,8 +743,17 @@ impl Editor {
         }
         for index in results {
             let draft = &project.drafts[index];
-            let label = if project.kind == Kind::Book && draft.title == "Opening" {
+            let alone = |other: Option<&lumen_core::Draft>| {
+                other.is_none_or(|d| d.chapter_id != draft.chapter_id)
+            };
+            let label = if project.kind == Kind::Book
+                && draft.title == "Opening"
+                && alone(index.checked_sub(1).and_then(|i| project.drafts.get(i)))
+                && alone(project.drafts.get(index + 1))
+            {
                 draft.chapter.clone()
+            } else if project.kind == Kind::Book {
+                format!("{} · {}", draft.chapter, draft.title)
             } else {
                 draft.title.clone()
             };
@@ -821,9 +851,9 @@ impl Editor {
                     }),
             )
             .when_some(
-                self.sidebar_form.as_ref().filter(|f| {
-                    matches!(f.action, SidebarAction::Draft(_) | SidebarAction::Rename)
-                }),
+                self.sidebar_form
+                    .as_ref()
+                    .filter(|f| !matches!(f.action, SidebarAction::Goal(_))),
                 |rail, f| rail.child(self.form_view(f, cx)),
             )
             .child(list)
@@ -852,12 +882,29 @@ impl Editor {
         let last = self.current + 1 == project.drafts.len()
             || kind == Kind::Book
                 && current.chapter_id == project.drafts.last().unwrap().chapter_id;
+        let sheet_count = project
+            .drafts
+            .iter()
+            .filter(|d| d.chapter_id == current.chapter_id)
+            .count();
+        let targets: Vec<_> = project
+            .drafts
+            .iter()
+            .enumerate()
+            .filter(|(i, d)| {
+                d.chapter_id != current.chapter_id
+                    && (*i == 0 || project.drafts[*i - 1].chapter_id != d.chapter_id)
+            })
+            .map(|(i, d)| (i, d.chapter.clone()))
+            .collect();
+        let images = current.image_names().map(str::to_owned).collect::<Vec<_>>();
+        let readonly = self.readonly();
         Button::new("draft-actions")
             .ghost()
             .small()
             .label("…")
             .accessibility_label("Draft actions")
-            .dropdown_menu(move |mut menu, _, _| {
+            .dropdown_menu(move |mut menu, window, cx| {
                 let rename = editor.clone();
                 menu = menu.min_w(px(205.)).item(
                     PopupMenuItem::new(if kind == Kind::Book {
@@ -912,13 +959,127 @@ impl Editor {
                         })
                     }));
                 }
-                let editor = editor.clone();
-                menu.separator()
+                let history = editor.clone();
+                menu = menu
+                    .separator()
                     .item(
                         PopupMenuItem::new("Version History").on_click(move |_, w, cx| {
-                            editor.update(cx, |this, cx| this.open_history(0, w, cx));
+                            history.update(cx, |v, cx| v.open_history(0, w, cx))
                         }),
-                    )
+                    );
+                let import = editor.clone();
+                menu = menu.item(PopupMenuItem::new("Import Markdown…").on_click(
+                    move |_, w, cx| import.update(cx, |v, cx| v.pick_file(false, w, cx)),
+                ));
+                match kind {
+                    Kind::BlogPost => {
+                        let editor = editor.clone();
+                        menu.item(
+                            PopupMenuItem::new("Edit headline").on_click(move |_, w, cx| {
+                                editor
+                                    .update(cx, |v, cx| v.open_form(SidebarAction::Headline, w, cx))
+                            }),
+                        )
+                    }
+                    Kind::YoutubeScript => {
+                        let attach = editor.clone();
+                        menu = menu.item(PopupMenuItem::new("Attach reference image…").on_click(
+                            move |_, w, cx| attach.update(cx, |v, cx| v.pick_file(true, w, cx)),
+                        ));
+                        for (i, name) in images.iter().enumerate() {
+                            let editor = editor.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(format!("Detach {name}")).on_click(
+                                    move |_, _, cx| {
+                                        editor.update(cx, |v, cx| {
+                                            if let Some(p) = &mut v.project {
+                                                v.error = p
+                                                    .detach_image(v.current, i)
+                                                    .err()
+                                                    .map(|e| e.to_string());
+                                                cx.notify();
+                                            }
+                                        })
+                                    },
+                                ));
+                        }
+                        menu
+                    }
+                    Kind::Book => {
+                        use lumen_core::OutlineTarget::*;
+                        for (label, action) in [
+                            ("Rename sheet", SidebarAction::RenameSheet),
+                            ("Split sheet at caret", SidebarAction::Split(0)),
+                        ] {
+                            let editor = editor.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(label).disabled(readonly).on_click(
+                                    move |_, w, cx| {
+                                        editor.update(cx, |v, cx| {
+                                            let action =
+                                                if matches!(action, SidebarAction::Split(_)) {
+                                                    SidebarAction::Split(
+                                                        v.field.read(cx).selected_range().start,
+                                                    )
+                                                } else {
+                                                    action
+                                                };
+                                            v.open_form(action, w, cx);
+                                        })
+                                    },
+                                ));
+                        }
+                        if sheet_count > 1 && !targets.is_empty() && !readonly {
+                            let targets = targets.clone();
+                            let editor = editor.clone();
+                            menu =
+                                menu.submenu("Move sheet to", window, cx, move |mut sub, _, _| {
+                                    for (index, title) in &targets {
+                                        let editor = editor.clone();
+                                        let to = *index;
+                                        sub = sub.item(PopupMenuItem::new(title.clone()).on_click(
+                                            move |_, w, cx| {
+                                                editor.update(cx, |v, cx| {
+                                                    if !v.flush(cx) {
+                                                        return;
+                                                    }
+                                                    let Some(p) = &mut v.project else { return };
+                                                    match p.edit_draft(
+                                                        v.current,
+                                                        DraftEdit::MoveSheet(to),
+                                                    ) {
+                                                        Ok(i) => {
+                                                            v.current = i;
+                                                            v.show_draft(i, false, w, cx);
+                                                        }
+                                                        Err(e) => {
+                                                            v.error = Some(e.to_string());
+                                                            cx.notify();
+                                                        }
+                                                    }
+                                                })
+                                            },
+                                        ));
+                                    }
+                                    sub
+                                });
+                        }
+                        for (label, target) in [
+                            ("Manuscript premise", Premise),
+                            ("Chapter synopsis", Chapter),
+                            ("Sheet synopsis", Sheet),
+                        ] {
+                            let editor = editor.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+                                    editor.update(cx, |v, cx| {
+                                        v.research_dialog(research::Edit::Outline(target), w, cx)
+                                    })
+                                }));
+                        }
+                        menu
+                    }
+                }
             })
     }
 

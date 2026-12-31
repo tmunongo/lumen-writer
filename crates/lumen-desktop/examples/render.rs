@@ -207,6 +207,16 @@ fn main() {
                         .save(path.join("selection.png"))
                         .unwrap();
                 }
+                cx.update_window(handle, |_, w, cx| {
+                    w.click("read-through", cx);
+                    w.click("checks", cx);
+                    w.render_frame(cx);
+                })
+                .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join(format!("reading-{name}.png")))
+                    .unwrap();
                 cx.update_window(handle, |_, w, cx| w.click("done-preview", cx))
                     .unwrap();
                 cx.run_until_parked();

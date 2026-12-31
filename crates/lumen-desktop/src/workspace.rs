@@ -22,6 +22,9 @@ pub(super) struct Wizard {
 pub(super) enum SidebarAction {
     Draft(Kind),
     Rename,
+    RenameSheet,
+    Split(usize),
+    Headline,
     Goal(Option<usize>),
 }
 
@@ -266,6 +269,11 @@ impl Editor {
         }
         let Some(project) = &self.project else { return };
         let (placeholder, value) = match action {
+            SidebarAction::RenameSheet => {
+                ("Sheet title", project.drafts[self.current].title.clone())
+            }
+            SidebarAction::Split(_) => ("New sheet title", String::new()),
+            SidebarAction::Headline => ("Headline", project.title.clone()),
             SidebarAction::Rename => {
                 let d = &project.drafts[self.current];
                 (
@@ -314,6 +322,29 @@ impl Editor {
             let result = match form.action {
                 SidebarAction::Goal(index) => parse_goal(&value)
                     .and_then(|n| project.set_word_goal(index, n).map_err(|e| e.to_string())),
+                SidebarAction::Headline => project
+                    .edit_draft(self.current, DraftEdit::Headline(&value))
+                    .map(|_| window.set_window_title(&format!("{} · Lumen", project.title)))
+                    .map_err(|e| e.to_string()),
+                SidebarAction::RenameSheet => project
+                    .edit_draft(self.current, DraftEdit::RenameSheet(&value))
+                    .map(|_| ())
+                    .map_err(|e| e.to_string()),
+                SidebarAction::Split(offset) => {
+                    let before = project.drafts.len();
+                    match project.split_sheet(self.current, offset, &value) {
+                        Err(e) if project.drafts.len() != before => {
+                            self.show_draft(self.current, true, window, cx);
+                            self.error = Some(e.to_string());
+                            return;
+                        }
+                        Ok(index) => {
+                            self.show_draft(index, true, window, cx);
+                            return;
+                        }
+                        Err(e) => Err(e.to_string()),
+                    }
+                }
                 SidebarAction::Rename => project
                     .edit_draft(self.current, DraftEdit::Rename(&value))
                     .map(|_| ())
@@ -376,6 +407,92 @@ impl Editor {
                 cx.notify();
             }
         }
+    }
+
+    pub(super) fn pick_file(&mut self, image: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.flush(cx) {
+            return;
+        }
+        let Some(p) = &self.project else { return };
+        let target = (p.id, p.drafts[self.current].id);
+        let choice = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(
+                if image {
+                    "Attach PNG or JPEG"
+                } else {
+                    "Import Markdown"
+                }
+                .into(),
+            ),
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let picked = choice.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                let path = match picked {
+                    Ok(Ok(Some(paths))) => {
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        path
+                    }
+                    Ok(Ok(None)) => return,
+                    _ => {
+                        this.error = Some("Could not open the file picker.".into());
+                        cx.notify();
+                        return;
+                    }
+                };
+                if this.wizard.is_some()
+                    || this.preview.is_some()
+                    || this.history.is_some()
+                    || !this.flush(cx)
+                {
+                    return;
+                }
+                let Some(p) = this
+                    .project
+                    .as_mut()
+                    .filter(|p| (p.id, p.drafts[this.current].id) == target)
+                else {
+                    return;
+                };
+                let result = if image {
+                    p.attach_image(this.current, &path).map(|_| None)
+                } else if path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|ext| {
+                        matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown")
+                    })
+                {
+                    std::fs::read_to_string(&path)
+                        .and_then(|text| {
+                            p.import_draft(
+                                path.file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("Imported"),
+                                text.trim_start_matches('\u{feff}'),
+                            )
+                        })
+                        .map(Some)
+                } else {
+                    Err(std::io::Error::other("Choose a .md or .markdown file."))
+                };
+                match result {
+                    Ok(Some(i)) => {
+                        this.show_draft(i, true, w, cx);
+                        this.draft_scroll.scroll_to_bottom();
+                    }
+                    Ok(None) => this.error = None,
+                    Err(e) => this.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn choose_folder(
