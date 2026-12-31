@@ -4210,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.23.1",
  "markdown",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-channel",
  "dirs 6.0.0",
