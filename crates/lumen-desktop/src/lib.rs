@@ -24,7 +24,10 @@ use lumen_core::{
     prose::{Style, spans},
 };
 
-actions!(lumen, [Quit, VersionHistory]);
+actions!(
+    lumen,
+    [Quit, VersionHistory, HighlightPassage, CommentPassage]
+);
 
 #[cfg(not(test))]
 fn app_data() -> std::io::Result<std::path::PathBuf> {
@@ -123,6 +126,15 @@ impl Editor {
                 .soft_wrap(true)
                 .default_value(text.to_owned())
         });
+        let mut selection = 0..0;
+        cx.observe(&field, move |_, field, cx| {
+            let current = field.read(cx).selected_range();
+            if selection != current && (!current.is_empty() || !selection.is_empty()) {
+                cx.notify();
+            }
+            selection = current;
+        })
+        .detach();
         cx.subscribe(&field, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.edited(cx);
@@ -254,33 +266,40 @@ impl Editor {
                 }
                 styles.push(TextDecoration::new(range, highlight));
             }
-            for note in self
+        }
+        for note in self
+            .project
+            .as_ref()
+            .map_or(&self.comments, |p| &p.comments)
+        {
+            let anchor = &note.anchor;
+            if self
                 .project
                 .as_ref()
-                .map_or(&self.comments, |p| &p.comments)
+                .is_some_and(|p| anchor.sheet_id != p.drafts[self.current].id)
             {
-                let anchor = &note.anchor;
-                if self
-                    .project
-                    .as_ref()
-                    .is_some_and(|p| anchor.sheet_id != p.drafts[self.current].id)
-                {
-                    continue;
-                }
-                if let Some(range) = anchor.locate(&text) {
-                    styles.push(TextDecoration::new(
-                        range,
-                        HighlightStyle {
-                            background_color: Some(rgba(0xe5a22350).into()),
-                            underline: Some(UnderlineStyle {
-                                thickness: px(2.),
-                                color: Some(rgb(0xd68a0b).into()),
-                                wavy: false,
-                            }),
-                            ..Default::default()
-                        },
-                    ));
-                }
+                continue;
+            }
+            if let Some(range) = anchor.locate(&text) {
+                styles.push(TextDecoration::new(
+                    range,
+                    HighlightStyle {
+                        background_color: Some(
+                            rgba(if note.highlighted {
+                                0xffce3070
+                            } else {
+                                0xe5a22350
+                            })
+                            .into(),
+                        ),
+                        underline: (!note.comment.is_empty()).then_some(UnderlineStyle {
+                            thickness: px(2.),
+                            color: Some(rgb(0xd68a0b).into()),
+                            wavy: false,
+                        }),
+                        ..Default::default()
+                    },
+                ));
             }
         }
         self.field.update(cx, |input, cx| {

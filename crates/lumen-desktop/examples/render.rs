@@ -293,6 +293,15 @@ fn main() {
                     .unwrap();
             }
             if name == "writing" {
+                cx.update_window(handle, |_, w, cx| {
+                    w.hover("draft-actions", cx);
+                    w.render_frame(cx);
+                })
+                .unwrap();
+                cx.capture_screenshot(handle)
+                    .unwrap()
+                    .save(path.join("draft-actions.png"))
+                    .unwrap();
                 let row = cx
                     .update_window(handle, |_, w, cx| {
                         w.hover(("draft", 0usize), cx);

@@ -327,6 +327,28 @@ impl Editor {
         body
     }
 
+    pub(super) fn selected_note(&self, cx: &App) -> Option<usize> {
+        let p = self.project.as_ref()?;
+        let input = self.field.read(cx);
+        p.annotation_at(self.current, &input.value(), input.selected_range())
+    }
+
+    pub(super) fn highlight_passage(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.readonly() || !self.flush(cx) {
+            return;
+        }
+        let Some(p) = &mut self.project else { return };
+        let range = self.field.read(cx).selected_range();
+        if let Err(e) = p.toggle_highlight(self.current, range) {
+            self.error = Some(e.to_string());
+        } else {
+            self.field.update(cx, |field, cx| {
+                field.focus(w, cx);
+            });
+        }
+        self.refresh(cx);
+    }
+
     pub(super) fn research_dialog(&mut self, edit: Edit, w: &mut Window, cx: &mut Context<Self>) {
         if !self.flush(cx) {
             return;
@@ -338,6 +360,10 @@ impl Editor {
         let chapter = p.drafts[draft].chapter_id;
         let sheet = p.drafts[draft].id;
         let book = p.kind == Kind::Book;
+        let edit = match edit {
+            Edit::Comment(None) if !self.readonly() => Edit::Comment(self.selected_note(cx)),
+            _ => edit,
+        };
         let fields = match edit {
             Edit::Note | Edit::Shot | Edit::Outline(_) => {
                 let note = if let Edit::Outline(target) = edit {
@@ -404,8 +430,12 @@ impl Editor {
             }
         };
         let (title, action) = match edit {
+            Edit::Comment(Some(i)) if p.comments[i].comment.is_empty() => {
+                ("New comment", "Add comment")
+            }
             Edit::Comment(None) => ("New comment", "Add comment"),
             Edit::Comment(Some(_)) => ("Edit comment", "Save comment"),
+            Edit::Resolve(i) if p.comments[i].comment.is_empty() => ("Remove highlight?", "Remove"),
             Edit::Resolve(_) => ("Resolve comment?", "Resolve"),
             Edit::Note if !book => ("Project notes", "Save notes"),
             Edit::Outline(target) => (
@@ -554,7 +584,7 @@ impl Fields {
     fn body(&self, title: &'static str, cx: &App) -> Div {
         let mut fields = div().flex().flex_col().gap_2().text_sm();
         match self {
-            Self::Resolve(_)=>fields.child("This removes the comment and keeps the passage."),
+            Self::Resolve(_)=>fields.child("The manuscript text will stay unchanged."),
             Self::Text(_,note) | Self::Comment(_,_,note) => fields.child(Textarea::new(note).aria_label(title).h(px(200.)).w_full()),
             Self::Detach(_) => fields.child("This removes the takeaway. The source stays in Sources and existing references still work."),
             Self::Source{index,info,excerpt,takeaway} => {
@@ -607,7 +637,12 @@ impl Editor {
                 );
         }
         if p.comments.is_empty() {
-            body = body.child(div().mt_3().text_color(muted).child("No open comments."));
+            body = body.child(
+                div()
+                    .mt_3()
+                    .text_color(muted)
+                    .child("No comments or highlights."),
+            );
         }
         let live = self.field.read(cx).value();
         for (i, note) in p.comments.iter().enumerate() {
@@ -644,8 +679,24 @@ impl Editor {
             }
             if p.writable() {
                 for (id, label, edit) in [
-                    ("edit-comment", "Edit", Edit::Comment(Some(i))),
-                    ("resolve-comment", "Resolve", Edit::Resolve(i)),
+                    (
+                        "edit-comment",
+                        if note.comment.is_empty() {
+                            "Comment"
+                        } else {
+                            "Edit"
+                        },
+                        Edit::Comment(Some(i)),
+                    ),
+                    (
+                        "resolve-comment",
+                        if note.comment.is_empty() {
+                            "Remove"
+                        } else {
+                            "Resolve"
+                        },
+                        Edit::Resolve(i),
+                    ),
                 ] {
                     actions =
                         actions.child(Button::new((id, i)).small().ghost().label(label).on_click(
@@ -683,7 +734,11 @@ impl Editor {
                                 .child("Passage changed or ambiguous"),
                         )
                     })
-                    .child(div().mt_2().child(note.comment.clone()))
+                    .child(div().mt_2().child(if note.comment.is_empty() {
+                        "Highlight".to_string()
+                    } else {
+                        note.comment.clone()
+                    }))
                     .child(actions),
             );
         }

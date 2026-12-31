@@ -3,11 +3,34 @@ use crate::{Comment, optional};
 use std::ops::Range;
 
 impl Project {
+    pub fn annotation_at(&self, index: usize, text: &str, range: Range<usize>) -> Option<usize> {
+        let sheet = self.drafts.get(index)?.id;
+        let quote = text.get(range.clone())?;
+        self.comments.iter().position(|n| {
+            n.anchor.sheet_id == sheet
+                && n.anchor.quote == quote
+                && n.anchor.locate(text).as_ref() == Some(&range)
+        })
+    }
+
     pub fn add_comment(
         &mut self,
         index: usize,
         range: Range<usize>,
         message: &str,
+    ) -> io::Result<()> {
+        self.annotate(index, range, Some(comment_text(message)?))
+    }
+
+    pub fn toggle_highlight(&mut self, index: usize, range: Range<usize>) -> io::Result<()> {
+        self.annotate(index, range, None)
+    }
+
+    fn annotate(
+        &mut self,
+        index: usize,
+        range: Range<usize>,
+        message: Option<&str>,
     ) -> io::Result<()> {
         self.change_comments(|project, records| {
             let draft = project.drafts.get(index).ok_or_else(stale)?;
@@ -17,10 +40,24 @@ impl Project {
             if project.needs_review(index) || read(&draft.path)? != *text {
                 return Err(stale());
             }
+            if let Some(i) = project.annotation_at(index, text, range.clone()) {
+                let note = &project.comments[i];
+                if let Some(message) = message {
+                    if !note.comment.is_empty() {
+                        return Err(invalid("Edit the existing comment on this passage."));
+                    }
+                    records[i]["comment"] = message.into();
+                } else if note.highlighted && note.comment.is_empty() {
+                    records.remove(i);
+                } else {
+                    records[i]["highlighted"] = (!note.highlighted).into();
+                }
+                return Ok(());
+            }
             let before = &text[..range.start];
             let start = before.char_indices().rev().nth(47).map_or(0, |(i,_)|i);
             records.push(json!({
-                "id": id(), "comment": comment_text(message)?, "originalChapter": draft.chapter,
+                "id": id(), "comment": message.unwrap_or_default(), "highlighted":message.is_none(), "originalChapter": draft.chapter,
                 "anchor": {
                     "sheetID":draft.id, "backingID":draft.file, "quote":quote,
                     "before": &before[start..], "after":text[range.end..].chars().take(48).collect::<String>(),
@@ -32,10 +69,14 @@ impl Project {
     }
 
     pub fn edit_comment(&mut self, index: usize, message: Option<&str>) -> io::Result<()> {
-        self.change_comments(|_, records| {
+        self.change_comments(|project, records| {
             let record = records.get_mut(index).ok_or_else(stale)?;
             if let Some(text) = message {
                 record["comment"] = comment_text(text)?.into();
+            } else if project.comments[index].highlighted
+                && !project.comments[index].comment.is_empty()
+            {
+                record["comment"] = "".into();
             } else {
                 records.remove(index);
             }

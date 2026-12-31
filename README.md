@@ -58,6 +58,8 @@ Use **Search project** to jump between drafts, **Format** to style a passage and
 
 In **Preview**, choose **Read through** to read every draft in order, including chapters excluded from compilation. **Open draft** returns to the editor. Select **Prose checks** to find repeated words and phrases, common English adverbs and sentences of 32 words or more. Select a finding to work on the passage. Reading estimates use 250 words per minute for books and posts and 150 for narration.
 
+Select a passage in the editor and choose **Highlight** or **Comment** in the footer or right-click menu. You can use both on the same selection. Resolving the comment keeps any separate highlight. Use **Research → Comments** to revisit or remove either.
+
 Open **Research** to keep notes, comment on selected text, or find every use of a source. Books have chapter notes and publish citations. Posts and scripts share notes across the project and keep references out of exports. Comments stay private in every format. Anyone with the project folder can read this material.
 
 | Project | Writing workflow | Export |

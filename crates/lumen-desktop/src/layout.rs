@@ -4,7 +4,7 @@ use gpui::{
     component::{
         Disableable, Icon, Selectable, Theme, TitleBar,
         button::ButtonCustomVariant,
-        input::{Enter, Input},
+        input::{Enter, Input, default_context_menu, spelling_context_menu},
         menu::{DropdownMenu, PopupMenuItem},
     },
 };
@@ -780,6 +780,7 @@ impl Editor {
                     div()
                         .flex()
                         .items_center()
+                        .gap_2()
                         .child(div().flex_1().min_w_0().child(button))
                         .child(self.draft_menu(project, cx)),
                 );
@@ -900,9 +901,11 @@ impl Editor {
         let images = current.image_names().map(str::to_owned).collect::<Vec<_>>();
         let readonly = self.readonly();
         Button::new("draft-actions")
-            .ghost()
-            .small()
-            .label("…")
+            .custom(sidebar_button(cx))
+            .size(px(44.))
+            .flex_shrink_0()
+            .rounded_lg()
+            .icon(Icon::new(Glyph::Ellipsis).with_size(px(20.)))
             .accessibility_label("Draft actions")
             .dropdown_menu(move |mut menu, window, cx| {
                 let rename = editor.clone();
@@ -1156,7 +1159,51 @@ impl Editor {
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.readonly();
         let editor = cx.weak_entity();
+        let selectable = self.project.is_some() && !readonly;
+        let selected = selectable && !self.field.read(cx).selected_value().trim().is_empty();
+        let note = self.project.as_ref().and_then(|p| {
+            selected
+                .then(|| self.selected_note(cx))
+                .flatten()
+                .map(|i| &p.comments[i])
+        });
+        let highlight = if note.is_some_and(|n| n.highlighted) {
+            "Remove highlight"
+        } else {
+            "Highlight"
+        };
+        let comment = if note.is_some_and(|n| !n.comment.is_empty()) {
+            "Edit comment"
+        } else {
+            "Comment"
+        };
+        let input = self.field.downgrade();
+        let view = view
+            .on_action(
+                cx.listener(|this, _: &HighlightPassage, w, cx| this.highlight_passage(w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &CommentPassage, w, cx| {
+                this.research_dialog(research::Edit::Comment(None), w, cx)
+            }));
         let field = Textarea::new(&self.field)
+            .when(selectable, |field| {
+                field.context_menu(move |menu, _, cx| {
+                    let Some(input) = input.upgrade() else {
+                        return menu;
+                    };
+                    let state = input.read(cx);
+                    let menu = if state.selected_value().trim().is_empty() {
+                        menu
+                    } else {
+                        menu.menu(highlight, Box::new(HighlightPassage))
+                            .menu(comment, Box::new(CommentPassage))
+                            .separator()
+                    };
+                    let menu =
+                        spelling_context_menu(menu, state.context_menu_misspelling(cx).as_ref());
+                    default_context_menu(menu, state.context_menu_capabilities())
+                })
+            })
             .appearance(false)
             .bordered(false)
             .readonly(readonly)
@@ -1271,7 +1318,25 @@ impl Editor {
             .items_center()
             .text_sm()
             .text_color(muted)
-            .child(format!("{} words", self.words))
+            .when(!selected, |bar| bar.child(format!("{} words", self.words)))
+            .when(selected, |bar| {
+                bar.child(
+                    Button::new("highlight-passage")
+                        .small()
+                        .ghost()
+                        .label(highlight)
+                        .on_click(cx.listener(|this, _, w, cx| this.highlight_passage(w, cx))),
+                )
+                .child(
+                    Button::new("comment-passage")
+                        .small()
+                        .ghost()
+                        .label(comment)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.research_dialog(research::Edit::Comment(None), w, cx)
+                        })),
+                )
+            })
             .child(div().flex_1())
             .when_some(self.project.as_ref(), |bar, p| {
                 bar.child(
@@ -1298,7 +1363,7 @@ impl Editor {
                         ),
                 )
             })
-            .child(status);
+            .when(!selected, |bar| bar.child(status));
         let paper = self
             .paper(cx)
             .flex()

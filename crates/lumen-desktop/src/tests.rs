@@ -1282,3 +1282,67 @@ fn sheet_actions_split_and_focus_the_new_draft(cx: &mut TestAppContext) {
     assert_eq!(p.drafts[0].text, "One. ");
     assert_eq!(p.drafts[1].title, "Part two");
 }
+
+#[gpui_kit::test]
+fn selection_actions_preserve_highlights_and_keep_exports_clean(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Essay", super::Kind::BlogPost, "First", None).unwrap();
+    let text = "🌊 Blue water";
+    p.save_draft(0, text).unwrap();
+    let expected = p.article().unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    let range = "🌊 ".len()..text.len();
+    let open = || Project::open(&tmp.path().join("Essay")).unwrap();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        let row = w.find(("draft", 0usize)).bounds();
+        let more = w.find("draft-actions").bounds();
+        assert!(more.left() > row.right());
+        assert_eq!(row.size.height, more.size.height);
+        assert_eq!(more.size.width, more.size.height);
+        view.read(cx)
+            .field
+            .clone()
+            .update(cx, |v, cx| v.set_selected_range(range.clone(), cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click("highlight-passage", cx);
+        assert!(
+            view.read(cx)
+                .field
+                .read(cx)
+                .decorations()
+                .iter()
+                .any(|d| d.style.background_color.is_some())
+        );
+        assert_eq!(view.read(cx).field.read(cx).selected_range(), range);
+        w.render_frame(cx);
+        w.click("comment-passage", cx);
+        w.render_frame(cx);
+        w.input("Check colour", cx);
+        w.click("save-research", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let reopened = open();
+    assert_eq!(reopened.comments.len(), 1);
+    assert_eq!(reopened.comments[0].comment, "Check colour");
+    assert!(reopened.comments[0].highlighted);
+    assert_eq!(reopened.comments[0].anchor.quote, "Blue water");
+    assert_eq!(reopened.article().unwrap(), expected);
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("resolve-comment", 0usize), cx);
+        w.click("save-research", cx);
+        assert!(open().comments[0].comment.is_empty());
+        w.click(("jump-comment", 0usize), cx);
+        w.render_frame(cx);
+        w.click("highlight-passage", cx);
+    })
+    .unwrap();
+    assert!(open().comments.is_empty());
+    assert_eq!(open().drafts[0].text, text);
+}

@@ -93,6 +93,8 @@ impl Visual {
 
 #[derive(Deserialize, PartialEq)]
 pub struct Comment {
+    #[serde(default)]
+    pub highlighted: bool,
     #[serde(flatten)]
     metadata: serde_json::Map<String, serde_json::Value>,
     pub comment: String,
