@@ -235,7 +235,7 @@ fn publication_packages() {
                 .unwrap();
             assert!(nav.contains(r#"href="book.xhtml#section-1">A &amp; B</a>"#));
             let first = zip.by_index(0).unwrap();
-            assert_eq!(first.name(), "mimetype");
+            assert_eq!(first.name().unwrap(), "mimetype");
             assert_eq!(first.compression(), zip::CompressionMethod::Stored);
         } else {
             assert!(xml.contains("<w:pageBreakBefore/>") && xml.contains("<w:b/>"));
