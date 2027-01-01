@@ -34,6 +34,20 @@ fn id() -> String {
     Uuid::new_v4().to_string().to_uppercase()
 }
 
+pub(crate) fn pending_json(
+    dir: &Path,
+    value: &(impl serde::Serialize + ?Sized),
+) -> io::Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(dir)?;
+    {
+        let mut writer = io::BufWriter::new(&mut file);
+        serde_json::to_writer_pretty(&mut writer, value)?;
+        writer.flush()?;
+    }
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
 fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create_new(path)?;
     file.write_all(bytes)?;
@@ -189,9 +203,7 @@ impl Project {
         manifest["chapters"] = chapters.into();
         // Only projects created here opt in to editing. Swift ignores the marker.
         create_file(&root.join(MARKER), project.to_string().as_bytes())?;
-        let mut pending = NamedTempFile::new_in(root)?;
-        serde_json::to_writer_pretty(&mut pending, &manifest)?;
-        pending.as_file().sync_all()?;
+        let pending = pending_json(root, &manifest)?;
         pending.persist_noclobber(root.join("Manuscript.json"))?;
         let project = Self::open(root)?;
         let _ = pending_root.keep();
@@ -654,9 +666,7 @@ impl Project {
                 "Compile settings changed on disk. Reopen Preview before saving.",
             ));
         }
-        let mut pending = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer_pretty(&mut pending, next)?;
-        pending.as_file().sync_all()?;
+        let pending = pending_json(&self.root, next)?;
         pending.persist(self.root.join("Compile.json"))?;
         Ok(())
     }

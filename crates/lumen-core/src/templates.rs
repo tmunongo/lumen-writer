@@ -1,7 +1,6 @@
 use crate::{Kind, invalid, json, optional};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
-use tempfile::NamedTempFile;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,9 +31,7 @@ pub fn save(dir: &Path, previous: &[Template], next: &[Template]) -> io::Result<
             "Templates changed on disk. Reopen New Project to refresh the list.",
         ));
     }
-    let mut file = NamedTempFile::new_in(dir)?;
-    serde_json::to_writer_pretty(&mut file, next)?;
-    file.as_file().sync_all()?;
+    let file = crate::storage::pending_json(dir, next)?;
     file.persist(dir.join("Templates.json"))?;
     Ok(())
 }

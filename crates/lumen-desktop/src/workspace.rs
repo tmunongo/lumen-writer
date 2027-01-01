@@ -745,54 +745,39 @@ impl Editor {
         !self.dirty
     }
 
-    pub(super) fn results(&self, cx: &App) -> Vec<usize> {
+    pub(super) fn results<'a>(&'a self, cx: &App) -> impl Iterator<Item = usize> + use<'a> {
         let query = self.query.read(cx).value().trim().to_lowercase();
-        let Some(project) = &self.project else {
-            return Vec::new();
-        };
-        if let Some(form) = &self.sidebar_form
-            && let SidebarAction::Replace(regex) = form.action
-        {
-            let search = form.input.read(cx).value();
-            let Ok(pattern) = lumen_core::prose::search_pattern(&search, regex) else {
-                return vec![];
+        let pattern = self.sidebar_form.as_ref().and_then(|form| {
+            let SidebarAction::Replace(regex) = form.action else {
+                return None;
             };
-            let current = self.field.read(cx).value();
-            return project
-                .drafts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, d)| {
-                    pattern
-                        .is_match(if i == self.current {
-                            current.as_ref()
-                        } else {
-                            &d.text
-                        })
-                        .then_some(i)
-                })
-                .collect();
-        }
-        if query.is_empty() {
-            return (0..project.drafts.len()).collect();
-        }
-        let current = self.field.read(cx).value();
-        project
-            .drafts
+            Some(lumen_core::prose::search_pattern(
+                &form.input.read(cx).value(),
+                regex,
+            ))
+        });
+        let current = (pattern.is_some() || !query.is_empty()).then(|| self.field.read(cx).value());
+        self.project
             .iter()
+            .flat_map(|project| &project.drafts)
             .enumerate()
-            .filter_map(|(index, draft)| {
+            .filter_map(move |(index, draft)| {
+                let Some(current) = &current else {
+                    return Some(index);
+                };
                 let body = if index == self.current {
                     current.as_ref()
                 } else {
                     draft.text.as_str()
                 };
+                if let Some(pattern) = &pattern {
+                    return pattern.as_ref().ok()?.is_match(body).then_some(index);
+                }
                 (draft.chapter.to_lowercase().contains(&query)
                     || draft.title.to_lowercase().contains(&query)
                     || body.to_lowercase().contains(&query))
                 .then_some(index)
             })
-            .collect()
     }
 
     pub(super) fn keys(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Comment, optional};
+use serde::Deserialize;
 use std::ops::Range;
 
 impl Project {
@@ -100,15 +101,13 @@ impl Project {
         let path = self.root.join("Revision Notes.json");
         let original = optional(&path)?;
         let mut records: Value = serde_json::from_str(original.as_deref().unwrap_or("[]"))?;
-        if serde_json::from_value::<Vec<Comment>>(records.clone())? != self.comments {
+        if Vec::<Comment>::deserialize(&records)? != self.comments {
             return Err(invalid(
                 "Comments changed on disk. Copy your edits before reopening.",
             ));
         }
         edit(self, records.as_array_mut().ok_or_else(stale)?)?;
-        let mut pending = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer_pretty(&mut pending, &records)?;
-        pending.as_file().sync_all()?;
+        let pending = pending_json(&self.root, &records)?;
         let comments = serde_json::from_value(records)?;
         if let Some(original) = original {
             if !path.symlink_metadata()?.is_file() || read(&path)? != original {

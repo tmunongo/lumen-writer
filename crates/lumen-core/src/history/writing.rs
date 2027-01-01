@@ -110,6 +110,7 @@ impl Project {
         let mut edits = vec![];
         let mut count = 0;
         for (i, d) in self.drafts.iter().enumerate() {
+            let before = count;
             let mut text = String::new();
             let mut end = 0;
             for captures in pattern.captures_iter(&d.text) {
@@ -125,6 +126,9 @@ impl Project {
                 }
                 end = m.end();
                 count += 1;
+            }
+            if count == before {
+                continue;
             }
             text.push_str(&d.text[end..]);
             if text != d.text {
@@ -167,6 +171,9 @@ fn writing_tools() {
     let mut p = super::tests::book(tmp.path());
     super::tests::write(&mut p, 0, "A 12");
     super::tests::write(&mut p, 1, "B 34");
+    assert_eq!(p.replace_all("A", "X", false, false).unwrap(), (1, 1));
+    assert_eq!(p.replace_all("^", "X", true, false).unwrap(), (2, 2));
+    assert_eq!(p.replace_all("A", "A", false, false).unwrap(), (1, 0));
     p.switch_branch(0, "Short", true).unwrap();
     assert_eq!(
         p.replace_all(r"(\d+)", "[$1]", true, false).unwrap(),

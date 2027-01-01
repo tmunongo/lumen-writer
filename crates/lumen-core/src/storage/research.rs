@@ -136,7 +136,7 @@ impl Project {
         if book["sources"].is_null() {
             book["sources"] = json!([]);
         }
-        let sources: Vec<Source> = serde_json::from_value(book["sources"].clone())?;
+        let sources = Vec::<Source>::deserialize(&book["sources"])?;
         if sources != self.sources {
             return Err(invalid(
                 "Sources changed on disk. Copy your edits before reopening.",
@@ -170,7 +170,7 @@ impl Project {
                 .ok_or_else(stale)?
                 .remove(usage.ok_or_else(stale)?);
         }
-        let sources = serde_json::from_value(book["sources"].clone())?;
+        let sources = Vec::<Source>::deserialize(&book["sources"])?;
         self.replace_manifest(&original, &book)?;
         self.sources = sources;
         Ok(())

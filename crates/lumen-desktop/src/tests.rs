@@ -277,7 +277,7 @@ fn wizard_creates_searches_saves_and_reopens(cx: &mut TestAppContext) {
             cx,
         );
         window.input("tide", cx);
-        assert_eq!(view.read(cx).results(cx), vec![1]);
+        assert_eq!(view.read(cx).results(cx).collect::<Vec<_>>(), vec![1]);
         window.press("enter", cx);
     })
     .unwrap();
@@ -314,7 +314,7 @@ fn wizard_creates_searches_saves_and_reopens(cx: &mut TestAppContext) {
         window.render_frame(cx);
         window.click("search", cx);
         window.input("dawn", cx);
-        assert_eq!(view.read(cx).results(cx), vec![1]);
+        assert_eq!(view.read(cx).results(cx).collect::<Vec<_>>(), vec![1]);
         window.click(("draft", 1usize), cx);
         assert_eq!(
             view.read(cx).field.read(cx).selected_value().as_ref(),

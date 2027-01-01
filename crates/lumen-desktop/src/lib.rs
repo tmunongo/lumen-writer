@@ -153,10 +153,11 @@ impl Editor {
             {
                 this.research = None;
             }
-            if matches!(event, InputEvent::PressEnter { .. })
-                && let Some(index) = this.results(cx).first()
-            {
-                this.navigate(*index, w, cx);
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                let first = this.results(cx).next();
+                if let Some(index) = first {
+                    this.navigate(index, w, cx);
+                }
             }
             cx.notify();
         })

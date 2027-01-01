@@ -837,7 +837,7 @@ impl Editor {
     }
 
     fn project_rail(&self, project: &Project, cx: &mut Context<Self>) -> Div {
-        let results = self.results(cx);
+        let mut results = self.results(cx).peekable();
         let mut list = div()
             .id("draft-list")
             .track_scroll(&self.draft_scroll)
@@ -847,7 +847,7 @@ impl Editor {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        if results.is_empty() {
+        if results.peek().is_none() {
             list = list.child(div().px_2().text_sm().child("No matches"));
         }
         for index in results {

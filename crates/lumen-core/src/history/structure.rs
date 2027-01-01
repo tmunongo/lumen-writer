@@ -170,7 +170,7 @@ impl History {
                 if copy["id"] != disk["id"]
                     || copy["version"] != disk["version"]
                     || copy["projectKind"] != disk["projectKind"]
-                    || serde_json::from_value::<crate::Manifest>(copy.clone()).is_err()
+                    || crate::Manifest::deserialize(&copy).is_err()
                 {
                     continue;
                 }
@@ -269,7 +269,7 @@ impl History {
         let mut pending = tips
             .iter()
             .map(|r| r.id)
-            .filter(|id| !heads.contains(id))
+            .filter(|id| heads.binary_search(id).is_err())
             .collect::<Vec<_>>();
         pending.sort();
         let mut left = current.clone();
@@ -453,9 +453,7 @@ impl Project {
         review: Option<&StructureReview>,
     ) -> io::Result<()> {
         let path = self.root.join(doc.name());
-        let mut pending = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer_pretty(&mut pending, value)?;
-        pending.as_file().sync_all()?;
+        let pending = crate::storage::pending_json(&self.root, value)?;
         let verify = || {
             if expected.is_some() && !path.symlink_metadata()?.is_file()
                 || optional(&path)?.as_deref() != expected
@@ -505,7 +503,7 @@ impl Project {
                 return Err(changed());
             }
         } else {
-            serde_json::from_value::<HashMap<String, String>>(value.clone())?;
+            HashMap::<String, String>::deserialize(value)?;
         }
         self.write_structure(review.document, review.disk.as_deref(), value, Some(review))?;
         let mut reopened = Self::open(&self.root)?;

@@ -1,6 +1,6 @@
 use super::{Draft, Kind, Project, Source, invalid, io, prose::SOURCE};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, hash_map::Entry};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -186,6 +186,7 @@ impl Project {
             chapters: chapters.len(),
             ..Default::default()
         };
+        let mut numbers = HashMap::new();
         let mut cited: Vec<&Source> = Vec::new();
         let whole = selected.is_none();
         if whole {
@@ -225,33 +226,35 @@ impl Project {
                     }
                 }
                 output.words += draft.words;
-                let mut body = String::new();
+                output.block("", false);
+                let body = &mut output.markdown;
                 let mut start = 0;
                 for marker in SOURCE.captures_iter(&draft.text) {
                     let full = marker.get(0).unwrap();
-                    let source = Uuid::parse_str(&marker[2])
-                        .ok()
-                        .and_then(|id| self.sources.iter().find(|s| s.id == id))
-                        .ok_or_else(|| {
-                            invalid(format!(
-                                "Missing source in “{}”. Restore it or remove the citation.",
-                                draft.chapter
-                            ))
-                        })?;
-                    let number = cited
-                        .iter()
-                        .position(|s| s.id == source.id)
-                        .map(|i| i + 1)
-                        .unwrap_or_else(|| {
+                    let missing = || {
+                        invalid(format!(
+                            "Missing source in “{}”. Restore it or remove the citation.",
+                            draft.chapter
+                        ))
+                    };
+                    let id = Uuid::parse_str(&marker[2]).map_err(|_| missing())?;
+                    let number = match numbers.entry(id) {
+                        Entry::Occupied(entry) => *entry.get(),
+                        Entry::Vacant(entry) => {
+                            let source = self
+                                .sources
+                                .iter()
+                                .find(|s| s.id == id)
+                                .ok_or_else(missing)?;
                             cited.push(source);
-                            cited.len()
-                        });
+                            *entry.insert(cited.len())
+                        }
+                    };
                     body.push_str(&draft.text[start..full.start()]);
                     body.push_str(&format!("[^lumen-{number}]"));
                     start = full.end();
                 }
                 body.push_str(&draft.text[start..]);
-                output.block(&body, false);
             }
         }
         for (i, source) in cited.iter().enumerate() {
@@ -297,6 +300,11 @@ mod tests {
         assert_eq!(book.page_starts.len(), 2);
         assert!(book.markdown[book.page_starts[1]..].starts_with("## Chapter 1"));
         assert!(p.compile(&s, Some(0)).is_err());
+        let id = p.sources[0].id;
+        p.drafts[1].text = format!("[^src-{id}] twice [^src-{id}]");
+        let repeated = p.compile(&s, None).unwrap().markdown;
+        assert!(repeated.contains("[^lumen-1] twice [^lumen-1]"));
+        assert_eq!(repeated.matches("[^lumen-1]:").count(), 1);
         s.excluded.insert(p.drafts[1].chapter_id);
         assert!(p.compile(&s, None).is_err());
     }
