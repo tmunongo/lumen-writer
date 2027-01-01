@@ -27,6 +27,7 @@ pub(super) fn backup_warning(p: &Project) -> Option<String> {
 }
 
 pub(super) struct Page {
+    focus: FocusHandle,
     versions: Vec<Revision>,
     selected: usize,
     review: Option<Review>,
@@ -318,6 +319,7 @@ impl Editor {
         })
         .detach();
         let page = Page {
+            focus: cx.focus_handle(),
             versions,
             selected,
             review,
@@ -328,6 +330,7 @@ impl Editor {
             position: 0,
         };
         page.select(cx);
+        page.focus.focus(w, cx);
         self.history = Some(page);
         self.error = None;
         cx.notify();
@@ -399,6 +402,7 @@ impl Editor {
         };
         let muted = cx.theme().muted_foreground;
         let base = div()
+            .track_focus(&page.focus)
             .size_full()
             .min_h_0()
             .flex()

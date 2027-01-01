@@ -359,6 +359,10 @@ impl Editor {
                 .detach();
             }
         }
+        self.focus = false;
+        if window.viewport_size().width < px(RESEARCH_BREAKPOINT) {
+            self.research = None;
+        }
         self.sidebar_form = Some(SidebarForm {
             replacement,
             confirmation: None,
@@ -780,11 +784,26 @@ impl Editor {
             })
     }
 
+    pub(super) fn search_project(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.focus = false;
+        cx.notify();
+        self.query.update(cx, |q, cx| {
+            q.focus(w, cx);
+            q.select_all(w, cx);
+        });
+    }
+
     pub(super) fn keys(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if w.has_active_dialog(cx) {
+        let key = &event.keystroke;
+        if w.has_active_dialog(cx)
+            || (self.menu_bar.is_some()
+                && matches!(key.key.as_str(), "escape" | "enter" | "f7")
+                && w.context_stack()
+                    .iter()
+                    .any(|c| c.contains("AppMenuBar") || c.contains("PopupMenu")))
+        {
             return;
         }
-        let key = &event.keystroke;
         let cmd = key.modifiers.secondary(cx) && !key.modifiers.alt;
         let searching = self.query.read(cx).focus_handle(cx).is_focused(w);
         let editing_form = self.sidebar_form.as_ref().is_some_and(|g| {
@@ -827,17 +846,9 @@ impl Editor {
             (true, "f")
                 if key.modifiers.shift && self.project.as_ref().is_some_and(Project::writable) =>
             {
-                self.focus = false;
                 self.open_form(SidebarAction::Replace(false), w, cx);
             }
-            (true, "p") if self.project.is_some() => {
-                self.focus = false;
-                cx.notify();
-                self.query.update(cx, |q, cx| {
-                    q.focus(w, cx);
-                    q.select_all(w, cx);
-                });
-            }
+            (true, "p") if self.project.is_some() => self.search_project(w, cx),
             (false, "escape") if searching => {
                 self.query.update(cx, |q, cx| q.set_value("", w, cx));
                 self.field.update(cx, |input, cx| input.focus(w, cx));

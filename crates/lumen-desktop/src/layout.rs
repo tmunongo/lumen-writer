@@ -1361,16 +1361,38 @@ impl Editor {
             })
     }
 
-    fn foreground(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn toggle_typewriter(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.typewriter = !self.typewriter;
+        self.field.update(cx, |input, cx| {
+            input.set_cursor_surrounding_lines(self.typewriter.then_some(1000), w, cx);
+            input.focus(w, cx);
+        });
+        cx.notify()
+    }
+
+    fn foreground(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let view = div()
             .occlude()
             .size_full()
             .flex()
             .flex_col()
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(|this, _: &VersionHistory, w, cx| this.open_history(0, w, cx)))
             .capture_key_down(cx.listener(Self::keys))
-            .child(self.titlebar(cx));
+            .child(self.titlebar(cx))
+            .when_some(self.menu_bar.clone(), |view, bar| {
+                view.child(
+                    div()
+                        .w_full()
+                        .h(px(30.))
+                        .flex_shrink_0()
+                        .px_2()
+                        .bg(cx.theme().background)
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .child(bar),
+                )
+            });
+        let view = self.menu_actions(view, window, cx);
         if let Some(form) = &self.wizard {
             return view.child(self.wizard_view(form, cx));
         }
@@ -1380,6 +1402,14 @@ impl Editor {
         if let Some(page) = &self.history {
             return view.child(self.history_page(page, window, cx));
         }
+        let view = view.when(
+            self.project.as_ref().is_some_and(Project::writable),
+            |view| {
+                view.on_action(
+                    cx.listener(|this, _: &VersionHistory, w, cx| this.open_history(0, w, cx)),
+                )
+            },
+        );
         let research = self.research.is_some() && !self.focus;
         let compact = research && window.viewport_size().width < px(RESEARCH_BREAKPOINT);
         let readonly = self.readonly();
@@ -1528,18 +1558,7 @@ impl Editor {
                     .small()
                     .selected(self.typewriter)
                     .label("Typewriter")
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.typewriter = !this.typewriter;
-                        this.field.update(cx, |input, cx| {
-                            input.set_cursor_surrounding_lines(
-                                this.typewriter.then_some(1000),
-                                w,
-                                cx,
-                            );
-                            input.focus(w, cx);
-                        });
-                        cx.notify()
-                    })),
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_typewriter(w, cx))),
             )
             .child(
                 Button::new("focus")
@@ -1608,6 +1627,7 @@ impl Editor {
                 )
             })
             .when(!selected, |bar| bar.child(status));
+        let draft = self.format_actions(div(), cx);
         let follow = cx.weak_entity();
         let paper = self
             .paper(cx)
@@ -1751,7 +1771,7 @@ impl Editor {
                             })
                     })
                     .child(
-                        div()
+                        draft
                             .when(self.typewriter, |v| v.relative().top(self.caret_shift))
                             .max_w(px(680.))
                             .size_full()

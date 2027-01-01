@@ -9,6 +9,7 @@ fn editor(
     sample: &str,
 ) -> (WindowHandle<base::Root>, Entity<Editor>) {
     cx.update(gpui::init);
+    cx.update(super::menus::init);
     let mut editor = None;
     let handle = cx.add_window(|window, cx| {
         let view = cx.new(|cx| Editor::new(project, sample, window, cx));
@@ -111,6 +112,13 @@ fn swift_projects_are_read_only_and_browsable(cx: &mut TestAppContext) {
     cx.update_window(handle.into(), |_, window, cx| {
         let field = view.read(cx).field.clone();
         window.render_frame(cx);
+        {
+            use super::menus::*;
+            assert!(window.is_action_available(&SearchProject, cx));
+            assert!(!window.is_action_available(&Save, cx));
+            assert!(!window.is_action_available(&AddDraft, cx));
+            assert!(!window.is_action_available(&Heading, cx));
+        }
         window.input("Do not save", cx);
         assert_eq!(field.read(cx).value().as_ref(), "Then follow the line.");
         window.click("next", cx);
@@ -203,6 +211,7 @@ fn launch_wizard_creates_each_kind_and_focuses_the_first_draft(cx: &mut TestAppC
     use lumen_core::Kind;
     let tmp = tempfile::tempdir().unwrap();
     cx.update(gpui::init);
+    cx.update(super::menus::init);
     let handle = cx.add_window(|window, cx| {
         let view = cx.new(|cx| Editor::welcome(window, cx));
         view.update(cx, |v, cx| {
@@ -1526,4 +1535,84 @@ fn symlink_backup_warning_keeps_the_project_editable(cx: &mut TestAppContext) {
         Project::open(&tmp.path().join("Book")).unwrap().drafts[0].text,
         "still writing"
     );
+}
+
+#[gpui_kit::test]
+fn application_menus_follow_the_active_editor(cx: &mut TestAppContext) {
+    use super::menus::*;
+    let (handle, view) = editor(cx, None, "Draft");
+    cx.update_window(handle.into(), |_, w, cx| {
+        let menus = cx.get_menus().unwrap_or_default();
+        let menus = if cx.platform_info().is_mac() {
+            &menus[..]
+        } else {
+            gpui::component::GlobalState::global(cx).app_menus()
+        };
+        assert_eq!(
+            menus.iter().map(|m| m.name.as_ref()).collect::<Vec<_>>(),
+            [
+                "Lumen",
+                "File",
+                "Edit",
+                "Format",
+                "View",
+                "Manuscript",
+                "Window",
+                "Help"
+            ]
+        );
+        w.render_frame(cx);
+        assert!(!w.is_action_available(&Save, cx));
+        assert!(!w.is_action_available(&Bold, cx));
+        view.read(cx)
+            .field
+            .clone()
+            .update(cx, |f, cx| f.set_selected_range(0..5, cx));
+        w.render_frame(cx);
+        assert!(w.is_action_available(&Bold, cx));
+    })
+    .unwrap();
+    cx.dispatch_action(handle.into(), Bold);
+    cx.update_window(handle.into(), |_, w, cx| {
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "**Draft**");
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.dispatch_action(handle.into(), NewProject);
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(view.read(cx).wizard.is_some());
+        assert!(w.is_action_available(&OpenProject, cx));
+        assert!(!w.is_action_available(&Heading, cx));
+        assert!(!w.is_action_available(&PreviewExport, cx));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn window_menu_bar_preserves_the_draft_selection(cx: &mut TestAppContext) {
+    cx.set_platform_info(gpui::PlatformInfo {
+        os: gpui::OperatingSystem::Windows,
+        target: gpui::PlatformTarget::Native,
+    });
+    let (handle, view) = editor(cx, None, "Draft");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        view.read(cx)
+            .field
+            .clone()
+            .update(cx, |f, cx| f.set_selected_range(0..5, cx));
+        w.render_frame(cx);
+        w.within(3usize).click("menu", cx);
+        w.render_frame(cx);
+        let bold = w.within("popup-menu").find_by_label("Bold");
+        assert_ne!(bold.disabled(), Some(true));
+        w.within("popup-menu").click(0usize, cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, _, cx| {
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "**Draft**");
+    })
+    .unwrap();
 }

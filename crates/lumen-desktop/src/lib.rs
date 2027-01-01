@@ -3,6 +3,7 @@ extern crate gpui_kit as gpui;
 mod history;
 pub use history::open_project;
 mod layout;
+pub mod menus;
 mod preview;
 mod research;
 mod workspace;
@@ -68,6 +69,7 @@ impl DraftPosition {
 }
 
 pub struct Editor {
+    menu_bar: Option<Entity<gpui::component::menu::AppMenuBar>>,
     positions: std::collections::HashMap<u128, DraftPosition>,
     before_citation: Option<DraftPosition>,
     cited_source: Option<usize>,
@@ -188,6 +190,8 @@ impl Editor {
         })
         .detach();
         let mut view = Self {
+            menu_bar: (!cx.platform_info().is_mac())
+                .then(|| gpui::component::menu::AppMenuBar::new(cx)),
             positions: Default::default(),
             before_citation: None,
             cited_source: None,
