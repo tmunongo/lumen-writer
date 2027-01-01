@@ -1,0 +1,26 @@
+[package]
+name = "lumen-desktop"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+dirs = "6"
+gpui-kit = "1.2"
+serde_json = "1"
+lumen-core = { path = "../lumen-core" }
+similar = "2.7"
+notify = "9"
+async-channel = "2"
+jiff = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+gpui-kit = { version = "1.2", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+raw-window-handle = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSGlassEffectView", "NSResponder", "NSView", "NSVisualEffectView", "objc2-core-foundation",
+] }

@@ -98,6 +98,11 @@ struct ProjectFiles {
     func write(_ bytes: Data, to url: URL, replacing expected: Data?) throws {
         try requestDownloadIfNeeded(url)
         try coordinated(url, writing: true) { location in
+            // Serialize comparison and replacement with the Rust desktop writer.
+            let marker = open(root.appending(path: ".lumen-desktop").path, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
+            guard marker >= 0 || errno == ENOENT else { throw ManuscriptError.busy }
+            defer { if marker >= 0 { close(marker) } }
+            if marker >= 0 && flock(marker, LOCK_EX | LOCK_NB) != 0 { throw ManuscriptError.busy }
             try requestDownloadIfNeeded(location)
             let old: Data?
             do { old = try Data(contentsOf: location) }

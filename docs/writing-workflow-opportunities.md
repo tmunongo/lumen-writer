@@ -1,10 +1,10 @@
 # Writing a blog post, a YouTube script or a book in Lumen
 
-The three project types are available in **New Project**. Follow the [usage guide](../README.md) to try them. The examples below describe the design and its writing trials.
+The three project types are available in **New Project**. Follow the [usage guide](macos.md) to try them. The examples below describe the design and its writing trials.
 
 Lumen opens a new manuscript in “Chapter One,” saves research takeaways against a chapter and inserts chapter headings on export. That fits a book. A blog post might start with three bullets that become one article. A video might start with the same bullets, but the writer needs to see which shot goes with each line as the script changes. [Project creation](../Lumen/Manuscript.swift) · [Chapter research](../Lumen/Research.swift) · [Markdown and PDF export](../Lumen/Compile.swift)
 
-**New Project** offers **Blog Post**, **YouTube Script** and **Book**. The choice determines what opens under the cursor, what the writer reviews and what leaves the project. All three use Lumen’s local drafts, autosave, Focus and private passage comments. Existing manuscripts open directly as books. [Lumen’s writing workflows](../README.md)
+**New Project** offers **Blog Post**, **YouTube Script** and **Book**. The choice determines what opens under the cursor, what the writer reviews and what leaves the project. All three use Lumen’s local drafts, autosave, Focus and private passage comments. Existing manuscripts open directly as books. [Lumen’s writing workflows](macos.md)
 
 ## Blog post
 
@@ -26,7 +26,7 @@ Lumen opens a new manuscript in “Chapter One,” saves research takeaways agai
 
 ## Book
 
-Start with a premise and a provisional chapter outline. Research a claim, save its excerpt and chapter-specific takeaway, then draft the passage as a sheet. Read across chapter boundaries to check when the reader learns each fact. Leave a passage comment where an argument arrives too early, revise it in the draft and compile the chapters with their source notes. [Outlining, research and read-through in Lumen](../README.md)
+Start with a premise and a provisional chapter outline. Research a claim, save its excerpt and chapter-specific takeaway, then draft the passage as a sheet. Read across chapter boundaries to check when the reader learns each fact. Leave a passage comment where an argument arrives too early, revise it in the draft and compile the chapters with their source notes. [Outlining, research and read-through in Lumen](macos.md)
 
 **Try it in the existing outline.** Use **Move to Chapter** to move an argument after drafting it. The command appends a sheet to the chosen chapter. **Move Up** can then fine-tune its position. [Lumen’s outline](../Lumen/OutlineView.swift) · [Rearranging documents in Scrivener](https://www.literatureandlatte.com/blog/5-ways-to-move-and-rearrange-files-and-folders-in-the-scrivener-binder)
 

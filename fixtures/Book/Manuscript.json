@@ -1,0 +1,64 @@
+{
+  "chapters" : [
+    {
+      "id" : "9BFFF116-916C-4AA4-B08E-8856D33D17A4",
+      "sheets" : [
+        {
+          "file" : "ACE146D3-C400-4825-A45B-E1AF20F473FA",
+          "fileLabel" : "Chapter One",
+          "id" : "70F1B3CB-A46B-46BD-9D1F-88DDE13E4324",
+          "title" : "Opening"
+        }
+      ],
+      "title" : "Along the seawall"
+    },
+    {
+      "id" : "01197F70-C376-47FB-9584-56D2AA0552F6",
+      "sheets" : [
+        {
+          "file" : "3A35B587-5FAF-4F79-A329-BAEB6A6A77AC",
+          "fileLabel" : "Café by the quay",
+          "id" : "A3DB0CD0-E6F3-41C4-A9B5-4AB4472DCC56",
+          "title" : "Opening"
+        }
+      ],
+      "title" : "Café by the quay"
+    }
+  ],
+  "icon" : {
+    "symbol" : {
+      "_0" : "book.closed"
+    }
+  },
+  "id" : "2BBBA273-8197-4F54-8FDC-14525D9B86C1",
+  "sources" : [
+    {
+      "author" : "A. Bell",
+      "excerpt" : "We read the tide by the stain it leaves on the stone.",
+      "id" : "CE620E3D-8BE7-4405-883A-02F986BE0E2B",
+      "locator" : "p. 18",
+      "title" : "Harbour field notebook",
+      "url" : "",
+      "uses" : [
+        {
+          "chapter" : "9BFFF116-916C-4AA4-B08E-8856D33D17A4",
+          "takeaway" : "Compare the two observations."
+        },
+        {
+          "chapter" : "01197F70-C376-47FB-9584-56D2AA0552F6",
+          "takeaway" : "Check the ferry schedule."
+        }
+      ]
+    }
+  ],
+  "title" : "The Working Coast",
+  "version" : 1,
+  "writingGoal" : {
+    "deadline" : {
+      "day" : 15,
+      "month" : 3,
+      "year" : 2027
+    },
+    "words" : 60000
+  }
+}

@@ -1,87 +1,138 @@
-# Lumen for Mac
+# Lumen
 
-Lumen is a native, local-first writing app for blog posts, YouTube scripts and books. Choose a project type in **File → New Project**. Existing manuscripts open as books. Requires macOS 15 or later.
+Lumen is a local-first writing app for books, blog posts and YouTube scripts. Start with an outline, write one section at a time, then preview and export the whole piece. Drafts live in your project folder as Markdown files.
 
-![Lumen showing a chapter, a numbered source note and its research margin](docs/workspace.png)
+Lumen is built with Rust and GPUI for macOS, Windows and Linux. The last Swift-only version is preserved on [archive/swift](https://github.com/tmunongo/lumen-writer/tree/archive/swift).
 
-## Open Lumen
+![Lumen desktop showing a book draft, chapter list, word goals and a cited source in the research panel](docs/desktop.png)
 
-Open `build/Lumen.app` in Finder. To build it from this checkout with Apple's Swift command-line tools, run:
+## Try the desktop preview
+
+Check [GitHub Releases](https://github.com/tmunongo/lumen-writer/releases) for a build matching your operating system and processor. If none is available, [build from source](#build-from-source). The preview builds lack publisher signatures and notarization, so your operating system may warn you or block the app.
+
+- **Windows** — Run the downloaded `.exe`.
+- **macOS** — Unzip the download, move `Lumen.app` to Applications and open it.
+- **Linux x86_64** — In the download directory, run `chmod +x lumen-desktop-Linux-x86_64.AppImage` and then `./lumen-desktop-Linux-x86_64.AppImage`. If FUSE is unavailable, try adding `--appimage-extract-and-run`.
+
+Choose **Try an unsaved sample** to explore the editor. To save your work, pick a project type, name the project and choose a folder. Enter one chapter, point or beat per line, or leave the outline blank for a single draft. Select **Create Project** to start writing.
+
+### Reuse a project outline
+
+In **New Project**, set the type, outline and optional word goal. If a project is open, **Use current project outline** fills these in for you. Under **My Templates**, enter a template name and choose **Save as template**.
+
+Select a saved template to fill in a new project. You can edit the outline and goal before creating it. Each new draft starts empty. Templates stay on this device and contain only the template name, type, outline and project word goal. Deleting a template leaves existing projects intact.
+
+## Work across devices
+
+Choose any writable folder, including one managed by a sync app such as [iCloud Drive](https://support.apple.com/en-euro/guide/mac-help/mchl1a02d711/27/mac/27) or [Proton Drive](https://proton.me/support/proton-drive-macos-on-demand-sync). Lumen saves files locally. Your sync app transfers them between devices.
+
+1. Keep the entire project folder available offline. Include `Lumen.project` or, for older desktop projects, the hidden `.lumen-desktop` file.
+2. Close the project on one device and let both devices finish syncing before opening it on the other. **Saved locally** only confirms the local save.
+3. Keep a separate backup. If versions diverge, open **Review changes**. A failed save may also leave a `Recovered draft - <id>.md` copy in the project folder. Check your sync app for additional conflict copies.
+
+Swift projects open read-only. Older desktop builds may also open new projects read-only. Use the current build on each device.
+
+### Automatic backups
+
+Opening a writable project creates a ZIP of the project folder, including private notes, comments, images and shared revisions. Lumen keeps the latest seven successful archives per project under `Lumen/Backups/<project ID>` in the local application data directory. On macOS this is under `~/Library/Application Support`. A symlink or special file stops the backup and Lumen shows a warning.
+
+To restore, extract the ZIP into a new folder and open it in Lumen. Keep another copy on a separate device. Local branches and writing statistics live in the device journal outside the ZIP.
+
+## Review and restore a draft
+
+Choose **… → Version History** on a chapter, post section or script beat, or press **Shift+Cmd+H** on Mac and **Shift+Ctrl+H** elsewhere. Select an earlier version to compare it with the current draft. **Restore selected** makes the selected text current and records a new revision.
+
+![Version History showing two passages side by side with an editable result below](docs/version-history.png)
+
+If two devices changed a draft, look for **Review** in the sidebar. Lumen protects the affected draft while you continue writing elsewhere. Wait for any pending downloads before resolving missing files.
+
+1. Choose **Review changes**. **Previous** and **Next** (Shift+F7 and F7) move both panes between changed passages.
+2. **Use passage** takes the wording from either pane. Edit **Result** directly to combine the two. **Back to writing** saves the unfinished comparison on this device.
+3. **Save resolution** publishes the result to the draft. **Keep both** keeps the current draft and saves the alternative as a separate `Recovered draft - <id>.md` file in the project folder. If the file changes again, reopen history to review the new version.
+
+### Review changes to project structure
+
+If devices disagree about chapter order, titles, goals or outline entries, select **Review structure**. Compare the proposed results side by side. Both keep added drafts. Lumen combines independent field changes when a shared earlier version is available. Choose which side to use for overlapping edits, or select **Review later** and continue drafting. Review manuscript and outline conflicts separately. Let pending downloads finish before deciding.
+
+**Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. Checkpoints also contain project metadata, source details and outline notes. Back up the whole folder to protect notes, comments and images.
+
+### Try another version
+
+Choose **… → Local branches → New branch** on a draft. Give the alternative a name and edit it normally. Switch back to **Main** from the same menu. Switching puts the selected text into the active Markdown file, so it changes the text used in exports and sync. Branches cover one draft’s text. Notes, structure and goals remain shared. Use **Version History** to compare earlier wording and bring passages back.
+
+## Organize and revise
+
+- Drag a row to another position in the sidebar. In a book, dragging within a chapter reorders sheets. Dragging across chapters moves the entire chapter. Use **Move sheet to** to transfer one sheet. Choose **… → Status** to assign a color and label. **Cut** is a label only. Use **Compile** to exclude chapters.
+- Choose **Typewriter** in the editor toolbar to center the active line. It also works in Focus.
+- Select **Session** under **Word goals** to set a target and see the last seven recorded writing days. Sessions start when you open a project. Counts track net words added or removed through normal drafting on this device.
+- Choose **… → Find and replace** or press **Shift+Cmd+F** on Mac or **Shift+Ctrl+F** elsewhere. Select a result to jump to the first match, or choose **Preview** to check counts before **Replace all**. Searches are case-sensitive and include Markdown syntax in active draft bodies. Regular expressions support capture groups such as `$1`. An empty replacement deletes matches. Lumen checks for conflicts first and saves one draft at a time. If a save fails, check Version History for drafts already changed.
+
+## Write and export
+
+Use the **…** menu on the selected chapter, section or beat to rename it or move it up or down. For blog posts, choose **Publish as subheading** to include a section title in the article. For scripts, choose **Shot notes** to add cues to the shooting copy.
+
+Choose **Import Markdown** from the same menu to append a UTF-8 Markdown file as a new chapter, section or beat. For books, place the caret between passages and choose **Split sheet at caret**. Name the new sheet, then use **Move sheet to** to place it at the end of another chapter. Each chapter needs at least one sheet. The menu also lets you edit the manuscript premise and private chapter and sheet synopses.
+
+For posts, **Edit headline** changes the published title and leaves the folder name alone. For scripts, **Attach reference image** copies a PNG or JPEG into the project. The HTML shooting copy embeds it. Detaching removes it from the beat and keeps the file in the project folder.
+
+Use **Search project** to jump between drafts, **Format** to style a passage and **Focus** to hide distractions. Select a project or draft word goal to set a target and optional deadline in YYYY-MM-DD format. Clear the date to remove the deadline or clear both fields to remove the goal. Open **Preview** to review the text before exporting.
+
+In **Preview**, choose **Read through** to read every draft in order, including chapters excluded from compilation. **Open draft** returns to the editor. Select **Prose checks** to find repeated words and phrases, common English adverbs and sentences of 32 words or more. Select a finding to work on the passage. Reading estimates use 250 words per minute for books and posts and 150 for narration.
+
+Select a passage in the editor and choose **Highlight** or **Comment** in the footer or right-click menu. You can use both on the same selection. Resolving the comment keeps any separate highlight. Use **Research → Comments** to revisit or remove either.
+
+Open **Research** to keep notes, comment on selected text, or find every use of a source. Books have chapter notes and publish citations. Posts and scripts share notes across the project and keep references out of exports. Comments stay private in every format. Anyone with the project folder can read this material.
+
+| Project | Writing workflow | Export |
+| --- | --- | --- |
+| Book | Keep private chapter notes, cite sources and use **Compile** to choose chapters, page layout and typography. | Markdown, paginated PDF, Word (.docx) or EPUB |
+| Blog post | Draft each outline point separately and preview the finished sections in order. | Markdown, paginated PDF, Word (.docx) or EPUB |
+| YouTube script | Write narration beat by beat and preview the spoken lines. | Plain text narration or a standalone HTML shooting copy with any existing notes and images |
+
+Word and EPUB export run locally without a converter. Word maps headings, paragraphs, quotations and lists to paragraph styles. Links and source notes appear as text. Convert tables and raw HTML before Word export. Neither format embeds inline images. EPUB uses English language metadata and builds navigation from level one and two headings.
+
+PDF export requires a local installation of Chrome, Edge or Chromium. See the [desktop guide](docs/rust-gpui-rewrite.md#try-the-prototype) for shortcuts, sample projects, compile settings and known limitations.
+
+## Build from source
+
+Install [Rustup](https://rustup.rs/) and the [GPUI platform prerequisites](https://gpui.rs/docs/installation/). The checkout pins Rust in [rust-toolchain.toml](rust-toolchain.toml). On macOS, select the full Xcode developer directory if your shell uses the standalone command line tools.
 
 ```sh
-./scripts/build-local
-open build/Lumen.app
+cargo run --locked -p lumen-desktop
 ```
 
-The script signs the app locally for use on this Mac. For development in Xcode, open `Lumen.xcodeproj`, choose the Lumen scheme and run it.
+With [just](https://just.systems/) installed, run `just` to list the available recipes.
 
-Click the icon beside the project title, or right-click a sheet and choose **Choose Icon**. Pick a symbol or import your own image. Lumen keeps a small copy in the project. **Use Default Icon** restores the original appearance.
+| Command | Purpose |
+| --- | --- |
+| `just dev` | Launch the project wizard. |
+| `just dev fixtures/Book` | Browse a read-only sample. Try `fixtures/Post` or `fixtures/Script` too. |
+| `just dev --long` | Open a 25,000-word practice draft. |
+| `just check` | Check formatting, run Clippy, build, test and check for changes to fixtures. |
+| `just test-pdf` | Run the browser-backed PDF test. |
+| `just release` | Build the optimized executable in `target/release/`. |
+| `just package` | Build and package the app for the current computer in `target/release/`. |
 
-## Track a writing goal
+On macOS, open `target/release/Lumen.app` or share its ZIP. On Windows, use Git Bash to package the standalone EXE. On Linux x86_64, packaging uses `curl` to download a checksum-verified copy of linuxdeploy and produces an AppImage. Linux still needs working graphics drivers.
 
-The count under the project title includes all its drafts. Click **Set a goal** to choose a measure, enter a target and optionally add a deadline.
+## Check changes before committing
 
-Click the count at the foot of the editor to set a goal for just that sheet, bullet or beat. Projects and individual drafts support word, character, paragraph, sentence, line and page targets. Character goals include spaces and line breaks. A blank line separates paragraphs. Line goals count hard lines, including blank ones. Page goals estimate one page per 250 words, counting a partial page as one. The ring fills in blue below the target, turns green with a checkmark at the exact count, and turns red with an exclamation mark above it. Click the count again to edit or remove the goal.
+Run `just hooks` once per clone to set this repository’s Git hooks directory to `.githooks`. If you already use custom Git hooks, integrate `.githooks/pre-commit` into your existing hook instead. The hook checks staged whitespace and runs script syntax checks, Rust formatting and Clippy on a temporary copy of the staged project for code and tooling changes. It requires Python 3 and leaves unstaged edits alone. Run `just fmt` to format Rust, review the changes and stage them again.
 
-A dot beside each sheet with a goal shows the same status in the sidebar, search results and manuscript outline. Hover over it for the exact count. With macOS **Differentiate without color** enabled, the dot also changes shape.
+Run `just check` for the full Rust checks and tests. Run `just test-version` after the build to exercise the release recipes offline in a disposable Git repository. Use `just test-pdf` with a local Chromium browser.
 
-Choose **Reading time** in a book or blog post, or **Narration time** in a YouTube script. Enter whole minutes or a duration like **5:30**. Lumen estimates 250 words per minute for silent reading and 150 for narration.
+## Publish a desktop release
 
-## Draft a blog post
+[Desktop CI](.github/workflows/desktop.yml) runs `just check` on all three operating systems, tests versioning on Linux and renders a PDF on macOS. A separate job checks scripts and workflows, scans commit history with Gitleaks and audits Cargo.lock against RustSec. To try a branch build, open [Actions](https://github.com/tmunongo/lumen-writer/actions/workflows/desktop.yml), select the push run and download your platform under **Artifacts**. Unzip the artifact to get the package. Pull requests run checks only.
 
-Choose **Blog Post** and type or paste one outline bullet per line. Select any bullet in the sidebar to draft its paragraph. Drag a bullet to move the prose with it. Turn on **Publish as subheading** for a bullet you want readers to see. Use **Project Actions → Edit Headline** to change the article title.
+Only a pushed tag matching `v` plus the [workspace version](Cargo.toml) can publish a GitHub Release. A tag such as `v0.2.0-rc.1` produces a prerelease.
 
-Open **Preview Post** to read the article in order. Its **Export** menu can copy or save Markdown, including inline links and lists you wrote in the body. Unfinished bullets and private prompts stay in the project.
+1. Commit the changes you want to ship. Check the current version with `just version`.
+2. Run `just bump patch` (or `minor` or `major`). For an exact version use `just set-version 0.2.0-rc.1`. Both commands require Python 3, update and commit only `Cargo.toml` and `Cargo.lock`, then create a matching local Git tag. They stop if either file has pending edits or the local tag already exists.
+3. Run `just check`. When ready to publish, push the branch and tag together from the release commit in Bash or Zsh.
 
-## Write a YouTube script
+```sh
+git push --atomic origin HEAD "refs/tags/v$(just version)"
+```
 
-Choose **YouTube Script** and paste the beats in playback order. Select a beat to write its narration. Beside it, edit **Shot notes** and attach PNG or JPEG reference visuals. Lumen copies the images into the project’s **Visuals** folder. Drag a beat to move its narration, notes and visuals together.
-
-Open **Rehearse Script** to read the spoken lines and see the estimated runtime alongside your project’s narration target. Only the narration contributes to runtime. Switch to **Shooting copy** to see each beat beside its cues. Export the narration as plain text or the shooting copy as a standalone HTML file with embedded images.
-
-## Write a chapter
-
-The sidebar shows the manuscript’s total directly under its title. The editor footer shows the current sheet’s count. Both show words until you choose a goal measure.
-
-1. Choose **New Project**, select **Book** and pick a location. To sync between Macs, create it in iCloud Drive and open that same folder on the other Mac. In Finder, choose **Keep Downloaded** for a project you intend to take offline.
-2. Click a chapter and start typing. **File → Import Markdown** copies selected UTF-8 drafts into the current chapter. **Manuscript → Split at Caret** breaks a long draft into sheets. Drag chapters or sheets to reorder them, or use the Move commands.
-3. Open **Manuscript → Chapter Research**. Save a quotation or a takeaway, with its author, title, web address or page. **Use Existing Source** attaches an excerpt to another chapter with a separate takeaway.
-4. **Insert Source Note** adds a numbered marker at the caret. Command-click the note, or use **Show Source at Caret**, to see the excerpt. **Return to Writing** brings you back to the original position.
-5. Use **Focus Writing** for drafting. **Revise Sheet** runs an optional English-language pass for long sentences, repeated wording and common adverbs. Choose a category under **Show** and use **Previous** or **Next** to select each passage in the editor. The pass skips block quotations and source markers.
-6. Use **File → Export** to compile the current chapter or entire manuscript as Markdown or a reading PDF. Attributions follow citation order. Chapter notes and personal takeaways stay in the project.
-
-## Outline a manuscript
-
-Choose **Manuscript Outline** at the top of the sidebar, or press **⌥⌘O**. Add a premise for the book and a synopsis under any chapter or sheet. You can plan a chapter before writing its first line. Click **Add Chapter** to create one, or use **+** beside a chapter to add a sheet there.
-
-Drag chapters to reorder them, or drag sheets within their chapter. Each row’s **…** menu also offers **Rename**, **Move Up**, and **Move Down**. Choose **Move to Chapter** on a sheet to append it to another chapter with its synopsis, comments and citations. Takeaways stay with the chapter where you saved them. Moving the last sheet leaves a blank opening sheet for that chapter. The new order carries through to the draft, read-through, and exports. Click a title to write there, or choose **Done** to return to your place.
-
-![A manuscript outline with its premise, chapters, sheets and synopses](docs/outline.png)
-
-## Format and comment while drafting
-
-Press **⇧⌘J** for **Manuscript → Find in Manuscript**, including in Focus. Type a title or phrase, use the arrow keys to choose a result, and press Return to open it. **⌘[** takes you back to the sheet and selection where you started.
-
-Use the **Format** toolbar menu for headings, subheadings, block quotations, bulleted lists, or body text. Press **⌘B** or **⌘I** to format selected words or switch emphasis on for the next words you type. Return continues a list. Return on an empty bullet ends it. The editor displays the formatted prose by default. Choose **Format → Show Markdown** to see the punctuation stored in your files.
-
-Select a passage and press **⇧⌘M**, or right-click and choose **Add Comment**. Save with **⌘Return**. Commented passages have a soft highlight. Open **Comments** in the toolbar or right-click a highlight to revisit the passage, edit the comment, or resolve it. Drafting and read-through share the same private comments.
-
-## Read and revise the whole manuscript
-
-Press **⇧⌘R** or choose **Manuscript → Read Through Manuscript**. Chapters and sheets flow in their current order. Select a passage within a sheet and choose **Add Comment** to leave a private passage comment. Click the amber margin marker to open its note. **Revise in Draft** opens the sheet with the passage selected. The note stays beside the editor until you resolve or hide it. If the wording moves, Lumen uses the quotation and its surrounding text to find it again.
-
-Open **Sources** in the reader to check your evidence chapter by chapter. **Cited** shows each use and jumps to its location. **Uncited** shows saved research that has yet to appear in that chapter. **Open in Chapter** takes you to the draft with that source open in the research margin.
-
-![A private revision mark in Lumen’s continuous read-through](docs/read-through.png)
-
-## Files and recovery
-
-`Manuscript.json` records chapter order, titles and research. `Sheets/` holds UTF-8 Markdown and `Notes/` holds private chapter notes. The optional `Outline.json` stores the premise and synopses by stable ID and travels with the project in iCloud Drive. These planning notes stay out of manuscript exports. Private passage notes are stored separately in `Revision Notes.json` when the first note is saved. The file travels with the manuscript and stays out of exports. IDs keep references intact when titles change. Splitting publishes both halves together and retains the original backing file. Copy the entire folder to make an independent backup.
-
-Lumen checks the expected file contents before it saves. Conflicting drafts or chapter orders are preserved in **Manuscript → Open Recovery Folder**. The current disk version remains in the project. Compare the recovered file with that version before restoring any text or ordering. Use **Reload from Disk** to open the current version.
-
-## Verification
-
-`./scripts/check` exercises the real file coordinator, native editor and PDF renderer with temporary manuscripts and a Mac test window. The same checks are available in the Xcode test target. The suite covers splitting, reordering, importing, reopening at the caret, sharing a source between chapters, attribution, private notes, paginated PDF output, revision, recovery, undo and redo, marked input, Focus and a 25,000-word chapter.
-
-Before tagging 1.0, complete a real chapter during a sustained writing session, check VoiceOver and system dictation, and test iCloud Drive on two signed-in Macs. On the two Macs, download the same project, edit different sheets offline, reconnect, and verify both edits. Repeat on one sheet and with competing chapter orders. Verify that both alternatives remain recoverable, then try opening a cloud-only sheet while offline.
+After all three builds and the security and tooling checks pass, CI publishes the Windows EXE, zipped macOS app and Linux AppImage with generated release notes. Each filename includes its operating system and CPU architecture.

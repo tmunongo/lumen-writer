@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd target/release
+binary=lumen-desktop
+case "$(uname -s)" in
+  Darwin)
+    version=$(cd ../.. && python3 scripts/version.py)
+    app=Lumen.app
+    contents=$app/Contents
+    mkdir -p "$contents/MacOS" "$contents/Resources"
+    cp "$binary" "$contents/MacOS/Lumen"
+    sips -s format icns ../../docs/lumen-icon.png --out "$contents/Resources/Lumen.icns"
+    cat > "$contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.webbe.LumenDesktop</string>
+  <key>CFBundleName</key><string>Lumen</string>
+  <key>CFBundleExecutable</key><string>Lumen</string>
+  <key>CFBundleIconFile</key><string>Lumen.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${version%%[-+]*}</string>
+  <key>CFBundleVersion</key><string>${version%%[-+]*}</string>
+</dict>
+</plist>
+PLIST
+    plutil -lint "$contents/Info.plist"
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
+    ditto -c -k --keepParent "$app" "lumen-desktop-macOS-$(uname -m).zip"
+    ;;
+  Linux)
+    [[ $(uname -m) == x86_64 ]] || { echo 'AppImage packaging requires x86_64' >&2; exit 1; }
+    work=$(mktemp -d "$PWD/appimage.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    cd "$work"
+    curl -fsSL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+    echo 'c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy' | sha256sum -c -
+    chmod +x linuxdeploy
+    cp ../../../docs/lumen-icon.png lumen.png
+    cat > lumen.desktop <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Lumen
+Exec=lumen-desktop
+Icon=lumen
+Categories=Office;WordProcessor;
+Terminal=false
+DESKTOP
+    export APPIMAGE_EXTRACT_AND_RUN=1
+    export OUTPUT="$PWD/lumen-desktop-Linux-x86_64.AppImage"
+    ./linuxdeploy --appdir AppDir --executable "../$binary" --desktop-file lumen.desktop --icon-file lumen.png --output appimage
+    "$OUTPUT" --appimage-extract >/dev/null
+    test -x squashfs-root/AppRun
+    test -x "squashfs-root/usr/bin/$binary"
+    mv "$OUTPUT" ..
+    ;;
+  MINGW*|MSYS*)
+    test -s "$binary.exe"
+    cp "$binary.exe" "lumen-desktop-Windows-$(uname -m).exe"
+    ;;
+  *) echo 'Unsupported desktop platform' >&2; exit 1 ;;
+esac
