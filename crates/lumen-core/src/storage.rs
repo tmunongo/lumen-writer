@@ -218,7 +218,17 @@ impl Project {
         if desktop_marker(&self.root, self.id).as_ref() != Some(marker) {
             return Err(invalid("This project is read only."));
         }
-        let guard = File::options().read(true).write(true).open(marker)?;
+        let mut options = File::options();
+        options.read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Windows byte-range locks also block marker reads during backup and reopen.
+            const FILE_SHARE_READ: u32 = 1;
+            options.share_mode(FILE_SHARE_READ);
+        }
+        let guard = options.open(marker)?;
+        #[cfg(not(windows))]
         guard
             .try_lock()
             .map_err(|_| invalid("Another save is in progress. Try saving again."))?;
@@ -806,6 +816,18 @@ mod tests {
         let reopened = Project::open(&copy).unwrap();
         assert_eq!(reopened.notes[&p.drafts[0].chapter_id], "New note");
         assert_eq!(reopened.drafts[0].text, "On the second device");
+    }
+
+    #[test]
+    fn project_lock_allows_marker_reads_but_excludes_other_writers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = Project::create(tmp.path(), "Draft", Kind::Book, "", None).unwrap();
+        let guard = p.lock().unwrap();
+        let other = Project::open(p.root()).unwrap();
+        assert!(other.writable());
+        assert!(other.lock().is_err());
+        drop(guard);
+        assert!(other.lock().is_ok());
     }
 
     #[test]
