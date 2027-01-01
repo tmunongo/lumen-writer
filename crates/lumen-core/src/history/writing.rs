@@ -20,7 +20,7 @@ impl Project {
         let _guard = self.lock()?;
         self.preflight(index)?;
         let sheet = self.drafts[index].id.to_string();
-        let current = &self.drafts[index].text;
+        let current = self.drafts[index].text.clone();
         let db = &self.history()?.db;
         let tx = sql(db.unchecked_transaction())?;
         sql(tx.execute(
@@ -57,10 +57,18 @@ impl Project {
         {
             return Err(invalid("Review the draft before switching branches."));
         }
-        sql(self.history()?.db.execute(
+        if let Err(error) = sql(self.history()?.db.execute(
             "UPDATE branches SET active=(name=?) WHERE sheet=?",
             params![name, sheet],
-        ))?;
+        )) {
+            // Keep the active branch paired with its own Markdown on a failed switch.
+            if !matches!(self.save_locked(index, &current)?, SaveOutcome::Saved) {
+                return Err(invalid(format!(
+                    "Branch activation failed. Review conflicting edits. {error}"
+                )));
+            }
+            return Err(error);
+        }
         self.checkpoint(index, "Switch branch")?;
         Ok(())
     }
@@ -130,17 +138,23 @@ impl Project {
                 self.preflight(*i)?
             }
             for (done, (i, text)) in edits.iter().enumerate() {
-                let save = self.save_locked(*i, text).and_then(|result| {
-                    if !matches!(result, SaveOutcome::Saved) {
-                        return Err(invalid("Review conflicting edits."));
+                let error = match self.save_locked(*i, text) {
+                    Ok(SaveOutcome::Saved) => {
+                        if let Err(e) = self.checkpoint(*i, "Replace all") {
+                            return Err(invalid(format!(
+                                "Saved {} of {} drafts. The last draft was saved but its checkpoint failed. Check Version History. {e}",
+                                done + 1,
+                                edits.len()
+                            )));
+                        }
+                        continue;
                     }
-                    self.checkpoint(*i, "Replace all")
-                });
-                if let Err(e) = save {
-                    return Err(invalid(format!(
-                        "Stopped after {done} drafts. Check Version History. {e}"
-                    )));
-                }
+                    Ok(_) => invalid("Review conflicting edits."),
+                    Err(e) => e,
+                };
+                return Err(invalid(format!(
+                    "Stopped after {done} drafts. Check Version History. {error}"
+                )));
             }
         }
         Ok((count, edits.len()))
@@ -187,4 +201,47 @@ fn replace_checks_every_draft_before_writing() {
     assert_eq!(read(&p.drafts[0].path).unwrap(), "old");
     assert_eq!(read(&p.drafts[1].path).unwrap(), "external");
     assert!(p.replace_all("(", "", true, true).is_err());
+}
+
+#[test]
+fn failed_activation_restores_the_active_branch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = super::tests::book(tmp.path());
+    super::tests::write(&mut p, 0, "original");
+    p.switch_branch(0, "Short", true).unwrap();
+    super::tests::write(&mut p, 0, "short");
+    p.history().unwrap().db.execute_batch("CREATE TEMP TRIGGER fail_activation BEFORE UPDATE OF active ON branches BEGIN SELECT RAISE(ABORT,'activation failed'); END").unwrap();
+    assert!(p.switch_branch(0, "Main", false).is_err());
+    assert_eq!(read(&p.drafts[0].path).unwrap(), "short");
+    assert_eq!(p.drafts[0].text, "short");
+    assert!(p.branches(0).unwrap().contains(&("Short".into(), true)));
+    p.history()
+        .unwrap()
+        .db
+        .execute_batch("DROP TRIGGER fail_activation")
+        .unwrap();
+    p.switch_branch(0, "Main", false).unwrap();
+    assert_eq!(p.drafts[0].text, "original");
+    p.switch_branch(0, "Short", false).unwrap();
+    assert_eq!(p.drafts[0].text, "short");
+}
+
+#[test]
+fn replacement_counts_saved_text_when_checkpoint_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = super::tests::book(tmp.path());
+    for i in 0..2 {
+        super::tests::write(&mut p, i, "old");
+    }
+    p.history().unwrap().db.execute_batch("CREATE TEMP TRIGGER fail_checkpoint BEFORE INSERT ON revisions WHEN NEW.meta LIKE '%Replace all%' BEGIN SELECT RAISE(ABORT,'checkpoint unavailable'); END").unwrap();
+    let error = p
+        .replace_all("old", "new", false, true)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Saved 1 of 2 drafts") && error.contains("checkpoint failed"),
+        "{error}"
+    );
+    assert_eq!(read(&p.drafts[0].path).unwrap(), "new");
+    assert_eq!(read(&p.drafts[1].path).unwrap(), "old");
 }

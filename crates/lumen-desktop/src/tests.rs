@@ -1500,3 +1500,30 @@ fn typewriter_at_edges(cx: &mut TestAppContext) {
     })
     .unwrap()
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn symlink_backup_warning_keeps_the_project_editable(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = Project::create(tmp.path(), "Book", super::Kind::Book, "First", None).unwrap();
+    std::os::unix::fs::symlink("Manuscript.json", p.root().join("link")).unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(
+            view.read(cx)
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("Backup failed")
+        );
+        assert!(!view.read(cx).readonly());
+        w.input("still writing", cx);
+        assert!(view.update(cx, |e, cx| e.flush(cx)));
+    })
+    .unwrap();
+    assert_eq!(
+        Project::open(&tmp.path().join("Book")).unwrap().drafts[0].text,
+        "still writing"
+    );
+}

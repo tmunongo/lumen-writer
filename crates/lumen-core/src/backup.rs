@@ -1,38 +1,56 @@
 use super::{Project, invalid};
-use std::{fs, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-fn archive(root: &Path, dir: &Path, zip: &mut ZipWriter<&mut fs::File>) -> io::Result<()> {
+type Inventory = BTreeMap<PathBuf, (bool, u64, SystemTime)>;
+
+fn inventory(dir: &Path) -> io::Result<Inventory> {
+    let mut files = Inventory::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        let kind = entry.file_type()?;
+        let meta = entry.metadata()?;
+        if meta.is_dir() {
+            files.append(&mut inventory(&path)?);
+        } else if !meta.is_file() {
+            return Err(invalid(format!(
+                "Cannot back up link or special file {}",
+                path.display()
+            )));
+        }
+        files.insert(path, (meta.is_dir(), meta.len(), meta.modified()?));
+    }
+    Ok(files)
+}
+
+fn archive(root: &Path, files: &Inventory, zip: &mut ZipWriter<&mut fs::File>) -> io::Result<()> {
+    for (path, &(directory, len, modified)) in files {
         let relative = path.strip_prefix(root).unwrap();
         let name = relative
             .to_str()
             .filter(|s| !s.contains(['\\', ':']) || cfg!(windows) && !s.contains(':'))
             .ok_or_else(|| invalid("Unsupported backup filename"))?
             .replace('\\', "/");
-        if kind.is_dir() {
+        if directory {
             zip.add_directory(name, SimpleFileOptions::default())?;
-            archive(root, &path, zip)?;
-        } else if kind.is_file() {
-            let mut input = fs::File::open(&path)?;
-            let before = input.metadata()?;
-            zip.start_file(
-                name,
-                SimpleFileOptions::default().large_file(before.len() >= u32::MAX as u64),
-            )?;
-            if io::copy(&mut input, zip)? != before.len()
-                || fs::metadata(&path)?.modified()? != before.modified()?
-            {
+        } else {
+            let meta = path.symlink_metadata()?;
+            if !meta.is_file() || meta.len() != len || meta.modified()? != modified {
                 return Err(invalid("Project changed during backup."));
             }
-        } else {
-            return Err(invalid(format!(
-                "Cannot back up link or special file {}",
-                path.display()
-            )));
+            let mut input = fs::File::open(path)?;
+            zip.start_file(
+                name,
+                SimpleFileOptions::default().large_file(len >= u32::MAX as u64),
+            )?;
+            if io::copy(&mut input, zip)? != len {
+                return Err(invalid("Project changed during backup."));
+            }
         }
     }
     Ok(())
@@ -48,8 +66,22 @@ impl Project {
         }
         let mut pending = tempfile::NamedTempFile::new_in(&dir)?;
         let mut zip = ZipWriter::new(pending.as_file_mut());
-        archive(self.root(), self.root(), &mut zip)?;
+        // A sync client can replace earlier entries without taking the project lock.
+        let before = inventory(self.root())?;
+        archive(self.root(), &before, &mut zip)?;
         zip.finish()?.sync_all()?;
+        self.publish_backup(&dir, pending, before)
+    }
+
+    fn publish_backup(
+        &self,
+        dir: &Path,
+        pending: tempfile::NamedTempFile,
+        before: Inventory,
+    ) -> io::Result<()> {
+        if inventory(self.root())? != before || Self::open(self.root())?.id != self.id {
+            return Err(invalid("Project changed during backup."));
+        }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -96,9 +128,57 @@ fn rolling_backups_reopen() {
         .unwrap()
         .extract(&restored)
         .unwrap();
-    assert_eq!(Project::open(&restored).unwrap().id, p.id);
+    let mut reopened = Project::open(&restored).unwrap();
+    assert_eq!(reopened.id, p.id);
+    assert!(reopened.writable());
+    assert!(matches!(
+        reopened.save_draft(0, "Restored text").unwrap(),
+        crate::history::SaveOutcome::Saved
+    ));
+    assert_eq!(
+        Project::open(&restored).unwrap().drafts[0].text,
+        "Restored text"
+    );
     assert_eq!(
         fs::read_to_string(restored.join("notes.txt")).unwrap(),
         "private"
     );
+}
+
+#[test]
+fn sync_during_archive_preserves_previous_backups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("backups");
+    let p = Project::create(tmp.path(), "Draft", crate::Kind::Book, "One", None).unwrap();
+    for _ in 0..7 {
+        p.backup(&base).unwrap()
+    }
+    let dir = base.join(p.id.to_string());
+    let before = inventory(&dir).unwrap();
+    let _lock = p.lock().unwrap();
+    let root = p.root();
+    let snapshot = inventory(root).unwrap();
+    let mut pending = tempfile::NamedTempFile::new_in(&dir).unwrap();
+    let mut zip = ZipWriter::new(pending.as_file_mut());
+    // Pause after copying the manifest. The sync client replaces it and the sheet.
+    let file = root.join("Manuscript.json");
+    let first = Inventory::from([(file.clone(), snapshot[&file])]);
+    archive(root, &first, &mut zip).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let id = uuid::Uuid::new_v4();
+    manifest["chapters"][0]["sheets"][0]["file"] = id.to_string().into();
+    fs::rename(
+        &p.drafts[0].path,
+        root.join("Sheets").join(format!("{id}.md")),
+    )
+    .unwrap();
+    fs::write(&file, manifest.to_string()).unwrap();
+    let mut remaining = inventory(root).unwrap();
+    remaining.remove(&file);
+    archive(root, &remaining, &mut zip).unwrap();
+    zip.finish().unwrap();
+    assert!(p.publish_backup(&dir, pending, snapshot).is_err());
+    assert!(Project::open(p.root()).is_ok());
+    assert_eq!(inventory(&dir).unwrap(), before);
 }

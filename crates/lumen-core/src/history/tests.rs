@@ -386,3 +386,39 @@ fn incomplete_structure_checkpoint_blocks_metadata_writes_but_allows_drafting() 
     assert_eq!(b.drafts[0].chapter, "New chapter");
     assert_eq!(b.drafts[0].text, "Draft while downloading");
 }
+
+#[test]
+fn moved_sheet_keeps_concurrent_goal_and_displays_disputed_status() {
+    use crate::DraftEdit;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = book(tmp.path());
+    write(&mut a, 0, "one two");
+    let index = a.split_sheet(0, 4, "Part two").unwrap();
+    let id = a.drafts[index].id;
+    let other = tmp.path().join("second");
+    copy(a.root(), &other);
+    let mut b = Project::open_with_history(&other, &tmp.path().join("b")).unwrap();
+    let at = a.edit_draft(index, DraftEdit::MoveSheet(2)).unwrap();
+    a.edit_draft(at, DraftEdit::Status(Some("Revised")))
+        .unwrap();
+    b.edit_draft(index, DraftEdit::Status(Some("Draft")))
+        .unwrap();
+    b.set_word_goal(Some(index), Some(345)).unwrap();
+    copy(&other, a.root());
+    let mut a = Project::open_with_history(a.root(), &tmp.path().join("local")).unwrap();
+    let review = a.structure_review().unwrap().clone();
+    assert!(
+        review
+            .description(&a, false)
+            .contains("Part two · Draft · 345 words")
+    );
+    assert!(
+        review
+            .description(&a, true)
+            .contains("Part two · Revised · 345 words")
+    );
+    a.resolve_structure(&review, true).unwrap();
+    assert_eq!(a.drafts[at].id, id);
+    assert_eq!(a.drafts[at].goal.words(), Some(345));
+    assert_eq!(a.drafts[at].chapter, "Second");
+}

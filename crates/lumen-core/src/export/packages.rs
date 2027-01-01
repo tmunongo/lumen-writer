@@ -1,5 +1,6 @@
 use super::{escape, invalid};
 use markdown::mdast::Node;
+use std::collections::HashMap;
 use std::io::{self, Cursor, Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -79,97 +80,130 @@ fn run(xml: &mut String, text: &str, props: &str) {
     ));
 }
 
-fn render(
-    node: &Node,
-    xml: &mut String,
-    style: &str,
-    props: &str,
-    prefix: &mut String,
-    starts: &[usize],
-) -> io::Result<()> {
-    let mut paragraph = false;
-    let mut style = style.to_owned();
-    let mut props = props.to_owned();
-    match node {
-        Node::Heading(h) => {
-            style = format!("Heading{}", h.depth);
-            paragraph = true;
+struct WordDocument<'a> {
+    starts: &'a [usize],
+    links: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> WordDocument<'a> {
+    fn collect_links(&mut self, node: &'a Node) {
+        if let Node::Definition(def) = node {
+            self.links.entry(&def.identifier).or_insert(&def.url);
         }
-        Node::Blockquote(_) => style = "Quote".into(),
-        Node::Table(_) => {
-            return Err(invalid(
-                "Convert Markdown tables to paragraphs before Word export.",
-            ));
+        for child in node.children().into_iter().flatten() {
+            self.collect_links(child)
         }
-        Node::Paragraph(_) | Node::Code(_) | Node::ThematicBreak(_) | Node::TableCell(_) => {
-            paragraph = true
-        }
-        Node::List(list) => {
-            for (i, item) in list.children.iter().enumerate() {
-                let mut bullet = if list.ordered {
-                    format!("{}. ", list.start.unwrap_or(1) as usize + i)
-                } else {
-                    "• ".into()
-                };
-                render(item, xml, "ListParagraph", &props, &mut bullet, starts)?;
-            }
-            return Ok(());
-        }
-        Node::Strong(_) => props.push_str("<w:b/>"),
-        Node::Emphasis(_) => props.push_str("<w:i/>"),
-        Node::Delete(_) => props.push_str("<w:strike/>"),
-        Node::Break(_) => xml.push_str("<w:r><w:br/></w:r>"),
-        Node::Text(t) => run(xml, &t.value, &props),
-        Node::InlineCode(t) => run(xml, &t.value, &props),
-        Node::FootnoteReference(t) => run(xml, &format!("[{}]", t.identifier), &props),
-        Node::FootnoteDefinition(t) => *prefix = format!("[{}] ", t.identifier),
-        Node::Image(_) | Node::ImageReference(_) => {
-            return Err(invalid("Remove inline images before Word export."));
-        }
-        Node::Html(_) => return Err(invalid("Remove raw HTML before Word export.")),
-        Node::Definition(t) => {
-            xml.push_str("<w:p>");
-            run(xml, &format!("[{}] {}", t.identifier, t.url), &props);
-            xml.push_str("</w:p>");
-        }
-        _ => {}
     }
-    if paragraph {
-        xml.push_str(&format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/>"#));
-        if node
-            .position()
-            .is_some_and(|p| starts.contains(&p.start.offset))
-        {
-            xml.push_str("<w:pageBreakBefore/>")
-        }
-        xml.push_str("</w:pPr>");
-        if !prefix.is_empty() {
-            run(xml, prefix, "");
-            prefix.clear()
-        }
+
+    fn render(
+        &self,
+        node: &Node,
+        xml: &mut String,
+        style: &str,
+        props: &str,
+        prefix: &mut String,
+        depth: usize,
+    ) -> io::Result<()> {
+        let mut paragraph = false;
+        let mut style = style.to_owned();
+        let mut props = props.to_owned();
         match node {
-            Node::Code(t) => run(xml, &t.value, &props),
-            Node::ThematicBreak(_) => run(xml, "* * *", ""),
+            Node::Heading(h) => {
+                style = format!("Heading{}", h.depth);
+                paragraph = true;
+            }
+            Node::Blockquote(_) => style = "Quote".into(),
+            Node::Table(_) => {
+                return Err(invalid(
+                    "Convert Markdown tables to paragraphs before Word export.",
+                ));
+            }
+            Node::Paragraph(_) | Node::Code(_) | Node::ThematicBreak(_) | Node::TableCell(_) => {
+                paragraph = true
+            }
+            Node::List(list) => {
+                for (i, item) in list.children.iter().enumerate() {
+                    let checked = match item {
+                        Node::ListItem(item) => item.checked,
+                        _ => None,
+                    };
+                    let mut bullet = match checked {
+                        Some(true) => "☑ ".into(),
+                        Some(false) => "☐ ".into(),
+                        None if list.ordered => {
+                            format!("{}. ", list.start.unwrap_or(1) as usize + i)
+                        }
+                        None => "• ".into(),
+                    };
+                    self.render(item, xml, "ListParagraph", &props, &mut bullet, depth + 1)?;
+                }
+                return Ok(());
+            }
+            Node::Strong(_) => props.push_str("<w:b/>"),
+            Node::Emphasis(_) => props.push_str("<w:i/>"),
+            Node::Delete(_) => props.push_str("<w:strike/>"),
+            Node::Break(_) => xml.push_str("<w:r><w:br/></w:r>"),
+            Node::Text(t) => run(xml, &t.value, &props),
+            Node::InlineCode(t) => run(xml, &t.value, &props),
+            Node::FootnoteReference(t) => run(xml, &format!("[{}]", t.identifier), &props),
+            Node::FootnoteDefinition(t) => *prefix = format!("[{}] ", t.identifier),
+            Node::Image(_) | Node::ImageReference(_) => {
+                return Err(invalid("Remove inline images before Word export."));
+            }
+            Node::Html(_) => return Err(invalid("Remove raw HTML before Word export.")),
+            Node::Definition(_) => return Ok(()),
             _ => {}
         }
+        if paragraph {
+            xml.push_str(&format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/>"#));
+            if depth > 0 {
+                xml.push_str(&format!(r#"<w:ind w:left="{}"/>"#, depth * 360));
+            }
+            if node
+                .position()
+                .is_some_and(|p| self.starts.contains(&p.start.offset))
+            {
+                xml.push_str("<w:pageBreakBefore/>")
+            }
+            xml.push_str("</w:pPr>");
+            if !prefix.is_empty() {
+                run(xml, prefix, "");
+                prefix.clear()
+            }
+            match node {
+                Node::Code(t) => run(xml, &t.value, &props),
+                Node::ThematicBreak(_) => run(xml, "* * *", ""),
+                _ => {}
+            }
+        }
+        for child in node.children().into_iter().flatten() {
+            self.render(child, xml, &style, &props, prefix, depth)?
+        }
+        let destination = match node {
+            Node::Link(link) => Some(link.url.as_str()),
+            Node::LinkReference(link) => self.links.get(link.identifier.as_str()).copied(),
+            _ => None,
+        };
+        if let Some(url) = destination {
+            run(xml, &format!(" ({url})"), "")
+        }
+        if paragraph {
+            xml.push_str("</w:p>")
+        }
+        Ok(())
     }
-    for child in node.children().into_iter().flatten() {
-        render(child, xml, &style, &props, prefix, starts)?
-    }
-    if let Node::Link(link) = node {
-        run(xml, &format!(" ({})", link.url), "")
-    }
-    if paragraph {
-        xml.push_str("</w:p>")
-    }
-    Ok(())
 }
 
 pub fn docx(text: &str, starts: &[usize]) -> io::Result<Vec<u8>> {
     let tree = markdown::to_mdast(text, &markdown::ParseOptions::gfm())
         .map_err(|e| invalid(e.to_string()))?;
     let mut body = String::new();
-    render(&tree, &mut body, "Normal", "", &mut String::new(), starts)?;
+    let mut document = WordDocument {
+        starts,
+        links: HashMap::new(),
+    };
+    document.collect_links(&tree);
+    document.render(&tree, &mut body, "Normal", "", &mut String::new(), 0)?;
     let mut styles = String::from(
         r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
     );
@@ -240,5 +274,34 @@ fn publication_packages() {
         } else {
             assert!(xml.contains("<w:pageBreakBefore/>") && xml.contains("<w:b/>"));
         }
+    }
+}
+
+#[test]
+fn word_references_and_nested_tasks() {
+    use std::io::Read;
+    let bytes=docx("[same][A] [same][b] [inline](https://c.test)\n\n- parent\n  - [x] done\n  - [ ] waiting\n- sibling\n\n[a]: https://a.test\n[b]: https://b.test\n[unused]: https://hidden.test",&[]).unwrap();
+    let mut xml = String::new();
+    zip::ZipArchive::new(Cursor::new(bytes))
+        .unwrap()
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    let paragraphs = xml.split("<w:p>").skip(1).collect::<Vec<_>>();
+    assert_eq!(paragraphs.len(), 5);
+    for url in ["https://a.test", "https://b.test", "https://c.test"] {
+        assert!(paragraphs[0].contains(&format!(" ({url})")));
+    }
+    assert!(!xml.contains("hidden.test"));
+    for (p, (indent, marker)) in
+        paragraphs[1..]
+            .iter()
+            .zip([(360, "•"), (720, "☑"), (720, "☐"), (360, "•")])
+    {
+        assert!(
+            p.contains(&format!(r#"w:left="{indent}""#)) && p.contains(marker),
+            "{p}"
+        );
     }
 }

@@ -94,7 +94,11 @@ impl StructureReview {
             ));
             for sheet in c["sheets"].as_array().into_iter().flatten() {
                 let title = sheet["title"].as_str().unwrap_or_default();
-                lines.push(format!("    • {title}{}", goal(sheet)));
+                let status = sheet["status"]
+                    .as_str()
+                    .map(|s| format!(" · {s}"))
+                    .unwrap_or_default();
+                lines.push(format!("    • {title}{status}{}", goal(sheet)));
                 if sheet["publishHeading"] == true {
                     lines.push("      Publish heading".into());
                 }
@@ -270,9 +274,10 @@ impl History {
         pending.sort();
         let mut left = current.clone();
         let mut right = alternate.clone();
-        if let Some(base) = self.common_base(&records, &digest, other)? {
-            merge_fields(&mut left, &alternate, &base);
-            merge_fields(&mut right, &current, &base);
+        let base = self.common_base(&records, &digest, other)?;
+        if let Some(base) = &base {
+            merge_fields(&mut left, &alternate, base);
+            merge_fields(&mut right, &current, base);
         }
         if doc == Document::Outline {
             for (key, value) in current.as_object().ok_or_else(changed)? {
@@ -286,8 +291,8 @@ impl History {
                 }
             }
         } else {
-            include_additions(&mut left, &alternate)?;
-            include_additions(&mut right, &current)?;
+            include_additions(&mut left, &alternate, base.as_ref())?;
+            include_additions(&mut right, &current, base.as_ref())?;
         }
         Ok(Some(StructureReview {
             document: doc,
@@ -316,7 +321,7 @@ fn merge_fields(chosen: &mut Value, other: &Value, base: &Value) {
     match (chosen, other, base) {
         (Value::Object(a), Value::Object(b), Value::Object(old)) => {
             for (key, v) in b {
-                if key == "file" || key == "id" {
+                if key == "file" || key == "id" || key == "sheets" {
                     continue;
                 }
                 match (a.get_mut(key), old.get(key)) {
@@ -343,22 +348,43 @@ fn merge_fields(chosen: &mut Value, other: &Value, base: &Value) {
     }
 }
 
-// Keep the chosen order and placement, appending drafts created on the other device.
-fn include_additions(chosen: &mut Value, other: &Value) -> io::Result<()> {
+// Sheet identity survives a chapter move. Keep placement from the selected version.
+fn include_additions(chosen: &mut Value, other: &Value, base: Option<&Value>) -> io::Result<()> {
+    let mut originals = HashMap::new();
+    if let Some(base) = base {
+        for chapter in base["chapters"].as_array().ok_or_else(changed)? {
+            for sheet in chapter["sheets"].as_array().ok_or_else(changed)? {
+                originals.insert(sheet["id"].to_string(), sheet);
+            }
+        }
+    }
     let chapters = chosen["chapters"].as_array_mut().ok_or_else(changed)?;
     let mut sheets = HashMap::new();
-    for c in chapters.iter() {
-        for s in c["sheets"].as_array().ok_or_else(changed)? {
-            sheets.insert(s["id"].to_string(), s["file"].clone());
+    for (i, c) in chapters.iter().enumerate() {
+        for (j, s) in c["sheets"]
+            .as_array()
+            .ok_or_else(changed)?
+            .iter()
+            .enumerate()
+        {
+            sheets.insert(s["id"].to_string(), (i, j));
         }
     }
     for chapter in other["chapters"].as_array().ok_or_else(changed)? {
         let mut extra = Vec::new();
         for sheet in chapter["sheets"].as_array().ok_or_else(changed)? {
-            match sheets.get(&sheet["id"].to_string()) {
-                Some(file) if *file != sheet["file"] => return Err(changed()),
-                None => extra.push(sheet.clone()),
-                _ => {}
+            let id = sheet["id"].to_string();
+            let original = originals.get(&id);
+            if let Some(&(i, j)) = sheets.get(&id) {
+                let selected = &mut chapters[i]["sheets"][j];
+                if selected["file"] != sheet["file"] {
+                    return Err(changed());
+                }
+                if let Some(previous) = original {
+                    merge_fields(selected, sheet, previous)
+                }
+            } else if original.is_none() {
+                extra.push(sheet.clone());
             }
         }
         if extra.is_empty() {
@@ -488,4 +514,25 @@ impl Project {
         drop(guard);
         self.scan(None)
     }
+}
+
+#[test]
+fn deleted_sheets_stay_deleted_but_new_sheets_survive() {
+    use serde_json::json;
+    let base = json!({"chapters":[{"id":"one","sheets":[{"id":"keep"},{"id":"removed"}]}]});
+    let mut chosen = base.clone();
+    chosen["chapters"][0]["sheets"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    let mut other = base.clone();
+    other["chapters"][0]["sheets"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new"}));
+    include_additions(&mut chosen, &other, Some(&base)).unwrap();
+    assert_eq!(
+        chosen["chapters"][0]["sheets"],
+        json!([{"id":"keep"},{"id":"new"}])
+    );
 }
