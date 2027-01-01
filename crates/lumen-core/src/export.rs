@@ -1,6 +1,8 @@
+mod packages;
 use super::{Kind, Project, invalid, publication::spoken};
 use crate::compile::Settings;
 use base64::prelude::*;
+pub use packages::{docx, epub};
 use std::{
     fs,
     io::{self, Write},

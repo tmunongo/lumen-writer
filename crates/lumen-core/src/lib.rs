@@ -1,3 +1,4 @@
+mod backup;
 pub mod compile;
 pub mod export;
 pub mod format;
@@ -55,6 +56,7 @@ struct Sheet {
     file: Uuid,
     #[serde(default)]
     writing_goal: Goal,
+    status: Option<String>,
     publish_heading: Option<bool>,
     shot_notes: Option<String>,
     visuals: Option<Vec<Visual>>,
@@ -191,6 +193,7 @@ pub struct Draft {
     pub title: String,
     pub text: String,
     pub shot_notes: Option<String>,
+    pub status: Option<String>,
     pub publish_heading: bool,
 }
 
@@ -342,6 +345,7 @@ impl Project {
                     title: item.title,
                     text,
                     shot_notes: item.shot_notes,
+                    status: item.status,
                     publish_heading: item.publish_heading.unwrap_or_default(),
                 });
             }

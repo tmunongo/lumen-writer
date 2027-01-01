@@ -16,6 +16,16 @@ pub(super) fn attach(p: &mut Project) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn backup_warning(p: &Project) -> Option<String> {
+    if !p.writable() {
+        return None;
+    }
+    app_data()
+        .and_then(|dir| p.backup(&dir.join("Backups")))
+        .err()
+        .map(|e| format!("Backup failed: {e}"))
+}
+
 pub(super) struct Page {
     versions: Vec<Revision>,
     selected: usize,

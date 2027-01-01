@@ -123,18 +123,18 @@ fn swift_projects_are_read_only_and_browsable(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn long_chapter(cx: &mut TestAppContext) {
-    let text = vec!["The tide rose at noon."; 5000].join("\n");
+    let text = vec!["The tide rose at noon."; 30000].join("\n");
     let (handle, view) = editor(cx, None, &text);
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         let field = view.read(cx).field.clone();
-        assert_eq!(view.read(cx).words, 25000);
+        assert_eq!(view.read(cx).words, 150000);
         field.update(cx, |input, cx| {
             input.set_selected_range(text.len()..text.len(), cx);
             let start = std::time::Instant::now();
             input.replace_text_in_range(None, " End.", window, cx);
             eprintln!(
-                "GPUI headless insert into 25,000 words: {:?}",
+                "GPUI headless insert into 150,000 words: {:?}",
                 start.elapsed()
             );
         });
@@ -1437,4 +1437,66 @@ fn project_structure_dialog_preserves_active_sheet_after_reorder(cx: &mut TestAp
         Project::open(&tmp.path().join("Move")).unwrap().drafts[0].chapter,
         "B"
     );
+}
+
+#[gpui_kit::test]
+fn writing_session_and_bulk_edit(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = Project::create(tmp.path(), "Book", super::Kind::Book, "One\nTwo", None).unwrap();
+    let (handle, view) = editor(cx, Some(p), "");
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.input("first line", cx);
+        w.click("session", cx);
+        w.input("500", cx);
+        w.click("save-session", cx);
+        assert_eq!(view.read(cx).session_words, 2);
+        assert_eq!(view.read(cx).session_goal, Some(500));
+        w.click("typewriter", cx);
+        assert!(view.read(cx).typewriter);
+        w.drag_to(("draft", 0usize), ("draft", 1usize), cx);
+        assert_eq!(view.read(cx).current, 1);
+        view.update(cx, |e, cx| {
+            e.open_form(super::workspace::SidebarAction::Replace(false), w, cx)
+        });
+        w.input("first", cx);
+        w.click("replace", cx);
+        w.input("second", cx);
+        w.click("save-find", cx);
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "first line");
+        w.click("save-find", cx);
+        assert_eq!(view.read(cx).field.read(cx).value().as_ref(), "second line");
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn typewriter_at_edges(cx: &mut TestAppContext) {
+    let text = "Line of prose.\n".repeat(120);
+    let (handle, view) = editor(cx, None, &text);
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        let input = view.read(cx).field.clone();
+        let center = input.read(cx).input_bounds().center().y;
+        w.click("typewriter", cx);
+        for pos in [0, text.len() / 2, text.len()] {
+            input.update(cx, |f, cx| f.set_selected_range(pos..pos, cx));
+            for _ in 0..5 {
+                w.render_frame(cx);
+            }
+            let caret = input
+                .read(cx)
+                .prepaint_caret_geometry()
+                .unwrap()
+                .cursor_bounds()
+                .center()
+                .y;
+            assert!(
+                (caret - center).abs() < gpui::px(20.),
+                "caret {caret:?}, center {center:?}, shift {:?} at {pos}",
+                view.read(cx).caret_shift
+            );
+        }
+    })
+    .unwrap()
 }

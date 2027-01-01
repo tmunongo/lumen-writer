@@ -18,6 +18,8 @@ pub enum DraftEdit<'a> {
     RenameSheet(&'a str),
     Headline(&'a str),
     MoveSheet(usize),
+    MoveTo(usize),
+    Status(Option<&'a str>),
     MoveUp,
     MoveDown,
     ToggleHeading,
@@ -238,7 +240,7 @@ impl Project {
         Ok(title)
     }
 
-    fn checked_outline(&self) -> io::Result<(String, Value)> {
+    pub(super) fn checked_outline(&self) -> io::Result<(String, Value)> {
         if self.structure_review().is_some_and(|r| r.blocks_manifest()) {
             return Err(invalid(
                 "Review the project structure before making this change.",
@@ -285,6 +287,65 @@ impl Project {
         let draft = self.drafts.get(index).ok_or_else(stale)?;
         let is_book = self.kind == Kind::Book;
         match edit {
+            DraftEdit::Status(status) => {
+                let sheet = sheet_mut(&mut book, draft.id)?;
+                if sheet["status"] != json!(draft.status) {
+                    return Err(stale());
+                }
+                sheet["status"] = json!(status);
+                self.replace_manifest(&original, &book)?;
+                self.drafts[index].status = status.map(str::to_owned);
+                return Ok(index);
+            }
+            DraftEdit::MoveTo(to) => {
+                let target = self.drafts.get(to).ok_or_else(stale)?;
+                if draft.chapter_id == target.chapter_id {
+                    let items = book["chapters"]
+                        .as_array_mut()
+                        .ok_or_else(stale)?
+                        .iter_mut()
+                        .find(|c| matches_id(c, draft.chapter_id))
+                        .ok_or_else(stale)?["sheets"]
+                        .as_array_mut()
+                        .ok_or_else(stale)?;
+                    let start = self
+                        .drafts
+                        .iter()
+                        .position(|d| d.chapter_id == draft.chapter_id)
+                        .ok_or_else(stale)?;
+                    let item = items.remove(index - start);
+                    items.insert(to - start, item);
+                    self.replace_manifest(&original, &book)?;
+                    let moved = self.drafts.remove(index);
+                    self.drafts.insert(to, moved);
+                    return Ok(to);
+                }
+                let chapters = book["chapters"].as_array_mut().ok_or_else(stale)?;
+                let at = chapters
+                    .iter()
+                    .position(|c| matches_id(c, draft.chapter_id))
+                    .ok_or_else(stale)?;
+                let dest = chapters
+                    .iter()
+                    .position(|c| matches_id(c, target.chapter_id))
+                    .ok_or_else(stale)?;
+                let start = self
+                    .drafts
+                    .iter()
+                    .position(|d| d.chapter_id == draft.chapter_id)
+                    .ok_or_else(stale)?;
+                let len = chapters[at]["sheets"].as_array().ok_or_else(stale)?.len();
+                let item = chapters.remove(at);
+                chapters.insert(dest, item);
+                let new_start = chapters[..dest]
+                    .iter()
+                    .map(|c| c["sheets"].as_array().unwrap().len())
+                    .sum::<usize>();
+                self.replace_manifest(&original, &book)?;
+                let moved = self.drafts.drain(start..start + len).collect::<Vec<_>>();
+                self.drafts.splice(new_start..new_start, moved);
+                return Ok(new_start + index - start);
+            }
             DraftEdit::Headline(title) if self.kind == Kind::BlogPost => {
                 if book["title"] != self.title {
                     return Err(stale());
@@ -441,6 +502,7 @@ impl Project {
             words: text.split_whitespace().count(),
             goal: Default::default(),
             shot_notes: None,
+            status: None,
             publish_heading: false,
         });
         Ok(self.drafts.len() - 1)
@@ -628,6 +690,12 @@ mod tests {
         assert_eq!(again.drafts[1].id, id);
         assert_eq!(again.edit_draft(1, DraftEdit::MoveDown).unwrap(), 2);
         assert_eq!(again.drafts[2].id, id);
+        assert_eq!(again.edit_draft(2, DraftEdit::MoveTo(1)).unwrap(), 1);
+        assert_eq!(again.edit_draft(1, DraftEdit::MoveTo(0)).unwrap(), 0);
+        let moved = Project::open(again.root()).unwrap();
+        assert_eq!(moved.drafts[0].id, id);
+        assert_eq!(moved.drafts[1].chapter, "Last");
+        assert_eq!(moved.drafts[2].chapter, "One");
     }
 
     #[test]

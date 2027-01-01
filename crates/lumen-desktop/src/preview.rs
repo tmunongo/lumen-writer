@@ -13,6 +13,8 @@ enum Export {
     Copy,
     Text,
     Pdf,
+    Word,
+    Epub,
     ShootingCopy,
 }
 
@@ -304,20 +306,22 @@ impl Editor {
             .label("Export")
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
-                let choices = if script {
-                    [
+                let choices: &[(Export, &str)] = if script {
+                    &[
                         (Export::Copy, "Copy Narration"),
                         (Export::Text, "Save Narration as Text…"),
                         (Export::ShootingCopy, "Save Shooting Copy as HTML…"),
                     ]
                 } else {
-                    [
+                    &[
                         (Export::Copy, "Copy Markdown"),
                         (Export::Text, "Save Markdown…"),
                         (Export::Pdf, "Save PDF…"),
+                        (Export::Word, "Save Word document…"),
+                        (Export::Epub, "Save EPUB…"),
                     ]
                 };
-                for (action, label) in choices {
+                for &(action, label) in choices {
                     let editor = editor.clone();
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                         editor.update(cx, |editor, cx| editor.export(action, cx));
@@ -342,7 +346,7 @@ impl Editor {
         let text = preview.text.clone();
         let project = self.project.as_ref();
         let script = project.is_some_and(|p| p.kind == Kind::YoutubeScript);
-        let mut name = project
+        let title = project
             .map_or("Practice draft", |p| {
                 if preview.chapter {
                     &p.drafts[self.current].chapter
@@ -350,7 +354,8 @@ impl Editor {
                     &p.title
                 }
             })
-            .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-");
+            .to_owned();
+        let mut name = title.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-");
         let extension = match action {
             Export::Copy => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
@@ -364,6 +369,8 @@ impl Editor {
             }
             Export::Text => "md",
             Export::Pdf => "pdf",
+            Export::Word => "docx",
+            Export::Epub => "epub",
             Export::ShootingCopy => {
                 name.push_str(" - Shooting Copy");
                 "html"
@@ -415,6 +422,7 @@ impl Editor {
                 cx.background_executor()
                     .spawn(async move {
                         let pdf;
+                        let package;
                         let bytes = if matches!(action, Export::Pdf) {
                             pdf = match layout {
                                 Some((settings, starts)) => {
@@ -423,6 +431,16 @@ impl Editor {
                                 None => lumen_core::export::reading_pdf(&content)?,
                             };
                             &pdf[..]
+                        } else if matches!(action, Export::Word | Export::Epub) {
+                            package = if matches!(action, Export::Word) {
+                                lumen_core::export::docx(
+                                    &content,
+                                    layout.as_ref().map_or(&[], |(_, s)| s.as_slice()),
+                                )?
+                            } else {
+                                lumen_core::export::epub(&content, &title)?
+                            };
+                            &package[..]
                         } else {
                             content.as_bytes()
                         };

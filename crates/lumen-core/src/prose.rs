@@ -11,6 +11,15 @@ pub enum Style {
     Source(String),
 }
 
+pub fn search_pattern(query: &str, regex: bool) -> std::io::Result<Regex> {
+    Regex::new(&if regex {
+        query.to_owned()
+    } else {
+        regex::escape(query)
+    })
+    .map_err(std::io::Error::other)
+}
+
 pub fn find(text: &str, query: &str) -> Option<Range<usize>> {
     if query.is_empty() {
         return None;

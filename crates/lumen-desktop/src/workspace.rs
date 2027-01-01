@@ -21,6 +21,9 @@ pub(super) struct Wizard {
 #[derive(Clone, Copy)]
 pub(super) enum SidebarAction {
     Draft(Kind),
+    Session,
+    Branch,
+    Replace(bool),
     Rename,
     RenameSheet,
     Split(usize),
@@ -29,10 +32,28 @@ pub(super) enum SidebarAction {
 }
 
 pub(super) struct SidebarForm {
+    pub replacement: Option<Entity<InputState>>,
+    pub confirmation: Option<(String, String, Vec<String>, String)>,
     pub action: SidebarAction,
     pub deadline: Option<Entity<InputState>>,
     pub input: Entity<InputState>,
     pub error: Option<String>,
+}
+
+impl SidebarForm {
+    pub fn find_range(&self, cx: &App, text: &str) -> Option<std::ops::Range<usize>> {
+        let SidebarAction::Replace(regex) = self.action else {
+            return None;
+        };
+        let search = self.input.read(cx).value();
+        if search.is_empty() {
+            return None;
+        }
+        lumen_core::prose::search_pattern(&search, regex)
+            .ok()?
+            .find(text)
+            .map(|m| m.range())
+    }
 }
 
 fn parse_goal(input: &str) -> Result<Option<i64>, String> {
@@ -270,6 +291,12 @@ impl Editor {
         }
         let Some(project) = &self.project else { return };
         let (placeholder, value) = match action {
+            SidebarAction::Session => (
+                "Words",
+                self.session_goal.map(|n| n.to_string()).unwrap_or_default(),
+            ),
+            SidebarAction::Branch => ("Branch name", String::new()),
+            SidebarAction::Replace(_) => ("Find", self.query.read(cx).value().to_string()),
             SidebarAction::RenameSheet => {
                 ("Sheet title", project.drafts[self.current].title.clone())
             }
@@ -316,7 +343,25 @@ impl Editor {
         } else {
             None
         };
+        let replacement = matches!(action, SidebarAction::Replace(_))
+            .then(|| cx.new(|cx| InputState::new(window, cx).placeholder("Replace with")));
+        if let Some(other) = &replacement {
+            for field in [&input, other] {
+                cx.subscribe(field, |this, _, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change)
+                        && let Some(f) = &mut this.sidebar_form
+                    {
+                        f.confirmation = None;
+                        f.error = None;
+                        cx.notify()
+                    }
+                })
+                .detach();
+            }
+        }
         self.sidebar_form = Some(SidebarForm {
+            replacement,
+            confirmation: None,
             deadline,
             action,
             input,
@@ -332,6 +377,42 @@ impl Editor {
         if save && let (Some(form), Some(project)) = (&mut self.sidebar_form, &mut self.project) {
             let value = form.input.read(cx).value();
             let result = match form.action {
+                SidebarAction::Session => parse_goal(&value).map(|n| self.session_goal = n),
+                SidebarAction::Branch => project
+                    .switch_branch(self.current, &value, true)
+                    .map_err(|e| e.to_string()),
+                SidebarAction::Replace(regex) => {
+                    let replacement = form.replacement.as_ref().unwrap().read(cx).value();
+                    let confirmed =
+                        form.confirmation
+                            .as_ref()
+                            .is_some_and(|(q, r, original, _)| {
+                                q == value.as_ref()
+                                    && r == replacement.as_ref()
+                                    && original.iter().eq(project.drafts.iter().map(|d| &d.text))
+                            });
+                    match project.replace_all(&value, &replacement, regex, confirmed) {
+                        Ok((_, 0)) => Err("No drafts would change.".to_string()),
+                        Ok((count, n)) if !confirmed => {
+                            form.confirmation = Some((
+                                value.to_string(),
+                                replacement.to_string(),
+                                project.drafts.iter().map(|d| d.text.clone()).collect(),
+                                format!("{count} matches · {n} drafts. Includes Markdown markup."),
+                            ));
+                            form.error = None;
+                            cx.notify();
+                            return;
+                        }
+                        Err(e) if !confirmed => Err(e.to_string()),
+                        result => {
+                            self.positions.clear();
+                            self.show_draft(self.current, true, window, cx);
+                            self.error = result.err().map(|e| e.to_string());
+                            return;
+                        }
+                    }
+                }
                 SidebarAction::Goal(index) => parse_goal(&value).and_then(|n| {
                     project
                         .update_goal(
@@ -408,6 +489,8 @@ impl Editor {
                     cx.notify();
                     return;
                 }
+                self.session_words = 0;
+                self.session_goal = None;
                 self.positions.clear();
                 self.current = 0;
                 self.project = Some(project);
@@ -416,7 +499,7 @@ impl Editor {
                 self.wizard = None;
                 self.markup = false;
                 self.focus = false;
-                self.error = None;
+                self.error = self.project.as_ref().and_then(history::backup_warning);
                 window.set_window_title(&self.window_title());
                 self.watch_project(window, cx);
                 self.show_draft(0, true, window, cx);
@@ -622,6 +705,7 @@ impl Editor {
             return true;
         }
         self.dirty = true;
+        let before = project.drafts[self.current].words as i64;
         match project.save_draft(self.current, &text).and_then(|outcome| {
             if checkpoint && matches!(outcome, SaveOutcome::Saved) {
                 project.checkpoint(self.current, "Session")?;
@@ -647,6 +731,13 @@ impl Editor {
             Ok(SaveOutcome::Saved) => {
                 self.dirty = false;
                 self.error = None;
+                let delta = project.drafts[self.current].words as i64 - before;
+                self.session_words += delta;
+                if delta != 0
+                    && let Err(e) = project.record_words(delta)
+                {
+                    self.error = Some(format!("Draft saved. Writing history unavailable: {e}"))
+                }
             }
             Err(e) => self.error = Some(e.to_string()),
         }
@@ -659,6 +750,29 @@ impl Editor {
         let Some(project) = &self.project else {
             return Vec::new();
         };
+        if let Some(form) = &self.sidebar_form
+            && let SidebarAction::Replace(regex) = form.action
+        {
+            let search = form.input.read(cx).value();
+            let Ok(pattern) = lumen_core::prose::search_pattern(&search, regex) else {
+                return vec![];
+            };
+            let current = self.field.read(cx).value();
+            return project
+                .drafts
+                .iter()
+                .enumerate()
+                .filter_map(|(i, d)| {
+                    pattern
+                        .is_match(if i == self.current {
+                            current.as_ref()
+                        } else {
+                            &d.text
+                        })
+                        .then_some(i)
+                })
+                .collect();
+        }
         if query.is_empty() {
             return (0..project.drafts.len()).collect();
         }
@@ -724,6 +838,12 @@ impl Editor {
             }
             (false, "escape") if self.research.is_some() && !self.focus && !searching => {
                 self.toggle_research(w, cx)
+            }
+            (true, "f")
+                if key.modifiers.shift && self.project.as_ref().is_some_and(Project::writable) =>
+            {
+                self.focus = false;
+                self.open_form(SidebarAction::Replace(false), w, cx);
             }
             (true, "p") if self.project.is_some() => {
                 self.focus = false;

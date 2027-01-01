@@ -39,6 +39,19 @@ pub(super) fn window_material(window: &mut Window, cx: &mut App) -> Option<Nativ
     unsafe { NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx) }.ok()
 }
 
+#[derive(Clone)]
+struct DragDraft(u128, String);
+impl Render for DragDraft {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .p_2()
+            .rounded_md()
+            .bg(cx.theme().background)
+            .text_sm()
+            .child(self.1.clone())
+    }
+}
+
 fn accent(cx: &App) -> Hsla {
     if cx.theme().is_dark() {
         rgb(0x9ceade)
@@ -539,6 +552,31 @@ impl Editor {
 
     fn form_view(&self, form: &SidebarForm, cx: &mut Context<Self>) -> Div {
         let (title, field, cancel, submit, label) = match form.action {
+            SidebarAction::Session => (
+                "Session word goal",
+                "session-target",
+                "cancel-session",
+                "save-session",
+                "Save",
+            ),
+            SidebarAction::Branch => (
+                "New local branch",
+                "branch",
+                "cancel-branch",
+                "save-branch",
+                "Create",
+            ),
+            SidebarAction::Replace(_) => (
+                "Find and replace",
+                "find",
+                "cancel-find",
+                "save-find",
+                if form.confirmation.is_some() {
+                    "Replace all"
+                } else {
+                    "Preview"
+                },
+            ),
             SidebarAction::Split(_) => (
                 "Split at caret",
                 "sheet-title",
@@ -607,6 +645,45 @@ impl Editor {
             .p_2()
             .child(section(title))
             .child(Input::new(&form.input).id(field).aria_label(title).small())
+            .when_some(form.replacement.as_ref(), |v, input| {
+                v.child(
+                    Input::new(input)
+                        .id("replace")
+                        .aria_label("Replace with")
+                        .small(),
+                )
+                .child(
+                    Button::new("regex")
+                        .ghost()
+                        .small()
+                        .selected(matches!(form.action, SidebarAction::Replace(true)))
+                        .label("Regular expression")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(form) = &mut this.sidebar_form {
+                                form.action = SidebarAction::Replace(!matches!(
+                                    form.action,
+                                    SidebarAction::Replace(true)
+                                ));
+                                form.confirmation = None;
+                                cx.notify()
+                            }
+                        })),
+                )
+                .when_some(form.confirmation.as_ref(), |v, c| {
+                    v.child(div().text_xs().child(c.3.clone()))
+                })
+            })
+            .when(
+                matches!(form.action, SidebarAction::Session),
+                |v| match self.project.as_ref().unwrap().writing_days() {
+                    Ok(days) => v.child(section("Recent writing · net words")).children(
+                        days.into_iter().map(|(day, count)| {
+                            div().text_xs().child(format!("{day}   {count:+}"))
+                        }),
+                    ),
+                    Err(e) => v.child(e.to_string()),
+                },
+            )
             .when_some(form.deadline.as_ref(), |v, date| {
                 v.child(section("Deadline (optional)"))
                     .child(
@@ -664,6 +741,23 @@ impl Editor {
                 .map(|(_, d)| d.words)
                 .sum::<usize>();
         panel = panel.child(section("Word goals").px_3());
+        if project.writable() {
+            let pending = self.words as i64 - project.drafts[self.current].words as i64;
+            let count = self.session_words + pending;
+            let label = match self.session_goal {
+                Some(n) => format!("Session  {count} / {n}"),
+                None => format!("Session  {count:+} · History"),
+            };
+            panel = panel.child(
+                Button::new("session")
+                    .small()
+                    .ghost()
+                    .label(label)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.open_form(SidebarAction::Session, w, cx)),
+                    ),
+            );
+        }
         for (id, label, index, count, goal) in [
             ("project-goal", "Project", None, total, &project.goal),
             (
@@ -782,6 +876,18 @@ impl Editor {
             } else {
                 label
             };
+            let drag = DragDraft(draft.id.as_u128(), label.clone());
+            let label = if let Some(status) = &draft.status {
+                let dot = match status.as_str() {
+                    "Draft" => "🔵",
+                    "Revised" => "🟢",
+                    "Cut" => "🔴",
+                    _ => "🟡",
+                };
+                format!("{dot} {status} · {label}")
+            } else {
+                label
+            };
             let button = choice(
                 ("draft", index),
                 Glyph::FileText,
@@ -790,6 +896,37 @@ impl Editor {
                 cx,
             )
             .on_click(cx.listener(move |this, _, w, cx| this.navigate(index, w, cx)));
+            let button = div().id(("drag-draft", index)).w_full().child(button).when(
+                project.writable()
+                    && self.sidebar_form.is_none()
+                    && self.query.read(cx).value().is_empty(),
+                |row| {
+                    row.on_drag(drag, |info, _, _, cx| cx.new(|_| info.clone()))
+                        .drag_over::<DragDraft>(|style, _, _, cx| style.bg(cx.theme().muted))
+                        .on_drop(cx.listener(move |this, info: &DragDraft, w, cx| {
+                            if !this.flush(cx) {
+                                return;
+                            }
+                            let Some(p) = &mut this.project else { return };
+                            let Some(from) = p.drafts.iter().position(|d| d.id.as_u128() == info.0)
+                            else {
+                                return;
+                            };
+                            let active = p.drafts[this.current].id;
+                            match p.edit_draft(from, DraftEdit::MoveTo(index)) {
+                                Ok(_) => {
+                                    this.current =
+                                        p.drafts.iter().position(|d| d.id == active).unwrap();
+                                    this.show_draft(this.current, false, w, cx);
+                                }
+                                Err(e) => {
+                                    this.error = Some(e.to_string());
+                                    cx.notify()
+                                }
+                            }
+                        }))
+                },
+            );
             if index == self.current && project.writable() && self.sidebar_form.is_none() {
                 list = list.child(
                     div()
@@ -893,6 +1030,7 @@ impl Editor {
         let kind = project.kind;
         let current = &project.drafts[self.current];
         let heading = current.publish_heading;
+        let status = current.status.clone();
         let first = self.current == 0
             || kind == Kind::Book && current.chapter_id == project.drafts[0].chapter_id;
         let last = self.current + 1 == project.drafts.len()
@@ -989,7 +1127,7 @@ impl Editor {
                 menu = menu.item(PopupMenuItem::new("Import Markdown…").on_click(
                     move |_, w, cx| import.update(cx, |v, cx| v.pick_file(false, w, cx)),
                 ));
-                match kind {
+                menu = match kind {
                     Kind::BlogPost => {
                         let editor = editor.clone();
                         menu.item(
@@ -1098,6 +1236,78 @@ impl Editor {
                         menu
                     }
                 }
+                .separator();
+                let status_editor = editor.clone();
+                let status = status.clone();
+                menu = menu.submenu("Status", window, cx, move |mut sub, _, _| {
+                    for name in ["No status", "Draft", "In review", "Revised", "Cut"] {
+                        let value = (name != "No status").then_some(name);
+                        let editor = status_editor.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(name)
+                                .checked(status.as_deref() == value)
+                                .on_click(move |_, _, cx| {
+                                    editor.update(cx, |v, cx| {
+                                        if v.flush(cx)
+                                            && let Some(p) = &mut v.project
+                                        {
+                                            v.error = p
+                                                .edit_draft(v.current, DraftEdit::Status(value))
+                                                .err()
+                                                .map(|e| e.to_string());
+                                            cx.notify()
+                                        }
+                                    })
+                                }),
+                        );
+                    }
+                    sub
+                });
+                let branch_editor = editor.clone();
+                menu = menu.submenu("Local branches", window, cx, move |mut sub, _, cx| {
+                    let view = branch_editor.read(cx);
+                    let branches = view.project.as_ref().unwrap().branches(view.current);
+                    let create = branch_editor.clone();
+                    sub = sub.item(PopupMenuItem::new("New branch…").on_click(move |_, w, cx| {
+                        create.update(cx, |v, cx| v.open_form(SidebarAction::Branch, w, cx))
+                    }));
+                    let branches = match branches {
+                        Ok(b) => b,
+                        Err(e) => {
+                            return sub.item(PopupMenuItem::new(e.to_string()).disabled(true));
+                        }
+                    };
+                    for (name, active) in branches {
+                        let editor = branch_editor.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(name.clone())
+                                .checked(active)
+                                .disabled(active)
+                                .on_click(move |_, w, cx| {
+                                    editor.update(cx, |v, cx| {
+                                        if v.flush(cx)
+                                            && let Some(p) = &mut v.project
+                                        {
+                                            let result = p.switch_branch(v.current, &name, false);
+                                            v.positions.remove(&p.drafts[v.current].id.as_u128());
+                                            v.show_draft(v.current, true, w, cx);
+                                            v.error = result.err().map(|e| e.to_string());
+                                        }
+                                    })
+                                }),
+                        );
+                    }
+                    sub
+                });
+                let find = editor.clone();
+                menu = menu.item(PopupMenuItem::new("Find and replace…").on_click(
+                    move |_, w, cx| {
+                        find.update(cx, |v, cx| {
+                            v.open_form(SidebarAction::Replace(false), w, cx)
+                        })
+                    },
+                ));
+                menu
             })
     }
 
@@ -1313,6 +1523,25 @@ impl Editor {
                     .on_click(cx.listener(|this, _, w, cx| this.open_preview(false, w, cx))),
             )
             .child(
+                Button::new("typewriter")
+                    .ghost()
+                    .small()
+                    .selected(self.typewriter)
+                    .label("Typewriter")
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.typewriter = !this.typewriter;
+                        this.field.update(cx, |input, cx| {
+                            input.set_cursor_surrounding_lines(
+                                this.typewriter.then_some(1000),
+                                w,
+                                cx,
+                            );
+                            input.focus(w, cx);
+                        });
+                        cx.notify()
+                    })),
+            )
+            .child(
                 Button::new("focus")
                     .small()
                     .ghost()
@@ -1379,6 +1608,7 @@ impl Editor {
                 )
             })
             .when(!selected, |bar| bar.child(status));
+        let follow = cx.weak_entity();
         let paper = self
             .paper(cx)
             .flex()
@@ -1494,8 +1724,35 @@ impl Editor {
                     .justify_center()
                     .px_8()
                     .pt_6()
+                    .when(self.typewriter, |v| {
+                        v.overflow_hidden()
+                            .on_children_prepainted(move |bounds, w, cx| {
+                                let Some(editor) = follow.upgrade() else {
+                                    return;
+                                };
+                                let view = editor.read(cx);
+                                let Some(geometry) = view.field.read(cx).prepaint_caret_geometry()
+                                else {
+                                    return;
+                                };
+                                let Some(area) = bounds.first() else { return };
+                                let caret = geometry.cursor_bounds().center().y;
+                                if caret < area.top() || caret > area.bottom() {
+                                    return;
+                                }
+                                let shift = area.center().y - caret;
+                                if (view.caret_shift - shift).abs() > px(1.) {
+                                    editor.update(cx, |e, cx| {
+                                        e.caret_shift = shift;
+                                        cx.notify()
+                                    });
+                                    w.refresh();
+                                }
+                            })
+                    })
                     .child(
                         div()
+                            .when(self.typewriter, |v| v.relative().top(self.caret_shift))
                             .max_w(px(680.))
                             .size_full()
                             .capture_action(cx.listener(|this, enter: &Enter, w, cx| {

@@ -76,6 +76,10 @@ pub struct Editor {
     current: usize,
     comments: Vec<Comment>,
     field: Entity<TextareaState>,
+    caret_shift: Pixels,
+    typewriter: bool,
+    session_words: i64,
+    session_goal: Option<i64>,
     markup: bool,
     preview: Option<preview::Preview>,
     focus: bool,
@@ -109,7 +113,8 @@ impl Editor {
         let history_error = project
             .as_mut()
             .and_then(|p| history::attach(p).err())
-            .map(|e| e.to_string());
+            .map(|e| e.to_string())
+            .or_else(|| project.as_ref().and_then(history::backup_warning));
         let comments = match &project {
             None if sample == SAMPLE => {
                 serde_json::from_str(include_str!("../../../fixtures/Book/Revision Notes.json"))
@@ -203,6 +208,10 @@ impl Editor {
             current: 0,
             comments,
             field,
+            caret_shift: px(0.),
+            typewriter: false,
+            session_words: 0,
+            session_goal: None,
             markup: false,
             preview: None,
             focus: false,
@@ -341,6 +350,10 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let replacement_match = self
+            .sidebar_form
+            .as_ref()
+            .and_then(|form| form.find_range(cx, &self.project.as_ref()?.drafts.get(index)?.text));
         self.sidebar_form = None;
         let query = self.query.read(cx).value();
         self.query.update(cx, |q, cx| q.set_value("", window, cx));
@@ -361,7 +374,9 @@ impl Editor {
             if reset {
                 input.set_value(draft.text.clone(), window, cx);
             }
-            if let Some(range) = lumen_core::prose::find(&draft.text, query.trim()) {
+            if let Some(range) =
+                replacement_match.or_else(|| lumen_core::prose::find(&draft.text, query.trim()))
+            {
                 input.set_selected_range(range, cx);
             } else if reset && let Some(position) = self.positions.remove(&draft.id.as_u128()) {
                 position.restore(input, cx);

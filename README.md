@@ -32,6 +32,12 @@ Choose any writable folder, including one managed by a sync app such as [iCloud 
 
 Swift projects open read-only. Older desktop builds may also open new projects read-only. Use the current build on each device.
 
+### Automatic backups
+
+Opening a writable project creates a ZIP of the project folder, including private notes, comments, images and shared revisions. Lumen keeps the latest seven successful archives per project under `Lumen/Backups/<project ID>` in the local application data directory. On macOS this is under `~/Library/Application Support`. A symlink or special file stops the backup and Lumen shows a warning.
+
+To restore, extract the ZIP into a new folder and open it in Lumen. Keep another copy on a separate device. Local branches and writing statistics live in the device journal outside the ZIP.
+
 ## Review and restore a draft
 
 Choose **… → Version History** on a chapter, post section or script beat, or press **Shift+Cmd+H** on Mac and **Shift+Ctrl+H** elsewhere. Select an earlier version to compare it with the current draft. **Restore selected** makes the selected text current and records a new revision.
@@ -49,6 +55,17 @@ If two devices changed a draft, look for **Review** in the sidebar. Lumen protec
 If devices disagree about chapter order, titles, goals or outline entries, select **Review structure**. Compare the proposed results side by side. Both keep added drafts. Lumen combines independent field changes when a shared earlier version is available. Choose which side to use for overlapping edits, or select **Review later** and continue drafting. Review manuscript and outline conflicts separately. Let pending downloads finish before deciding.
 
 **Sharing a project also shares earlier text.** Lumen places plaintext checkpoints in `Revisions/`, including passages you later delete. Share an export when someone only needs the finished writing. Checkpoints also contain project metadata, source details and outline notes. Back up the whole folder to protect notes, comments and images.
+
+### Try another version
+
+Choose **… → Local branches → New branch** on a draft. Give the alternative a name and edit it normally. Switch back to **Main** from the same menu. Switching puts the selected text into the active Markdown file, so it changes the text used in exports and sync. Branches cover one draft’s text. Notes, structure and goals remain shared. Use **Version History** to compare earlier wording and bring passages back.
+
+## Organize and revise
+
+- Drag a row to another position in the sidebar. In a book, dragging within a chapter reorders sheets. Dragging across chapters moves the entire chapter. Use **Move sheet to** to transfer one sheet. Choose **… → Status** to assign a color and label. **Cut** is a label only. Use **Compile** to exclude chapters.
+- Choose **Typewriter** in the editor toolbar to center the active line. It also works in Focus.
+- Select **Session** under **Word goals** to set a target and see the last seven recorded writing days. Sessions start when you open a project. Counts track net words added or removed through normal drafting on this device.
+- Choose **… → Find and replace** or press **Shift+Cmd+F** on Mac or **Shift+Ctrl+F** elsewhere. Select a result to jump to the first match, or choose **Preview** to check counts before **Replace all**. Searches are case-sensitive and include Markdown syntax in active draft bodies. Regular expressions support capture groups such as `$1`. An empty replacement deletes matches. Lumen checks for conflicts first and saves one draft at a time. If a save fails, check Version History for drafts already changed.
 
 ## Write and export
 
@@ -68,9 +85,11 @@ Open **Research** to keep notes, comment on selected text, or find every use of 
 
 | Project | Writing workflow | Export |
 | --- | --- | --- |
-| Book | Keep private chapter notes, cite sources and use **Compile** to choose chapters, page layout and typography. | Markdown or paginated PDF |
-| Blog post | Draft each outline point separately and preview the finished sections in order. | Markdown or paginated PDF |
+| Book | Keep private chapter notes, cite sources and use **Compile** to choose chapters, page layout and typography. | Markdown, paginated PDF, Word (.docx) or EPUB |
+| Blog post | Draft each outline point separately and preview the finished sections in order. | Markdown, paginated PDF, Word (.docx) or EPUB |
 | YouTube script | Write narration beat by beat and preview the spoken lines. | Plain text narration or a standalone HTML shooting copy with any existing notes and images |
+
+Word and EPUB export run locally without a converter. Word maps headings, paragraphs, quotations and lists to paragraph styles. Links and source notes appear as text. Convert tables and raw HTML before Word export. Neither format embeds inline images. EPUB uses English language metadata and builds navigation from level one and two headings.
 
 PDF export requires a local installation of Chrome, Edge or Chromium. See the [desktop guide](docs/rust-gpui-rewrite.md#try-the-prototype) for shortcuts, sample projects, compile settings and known limitations.
 

@@ -13,12 +13,12 @@ fn copy(from: &Path, to: &Path) {
         }
     }
 }
-fn book(root: &Path) -> Project {
+pub(super) fn book(root: &Path) -> Project {
     let mut p = Project::create(root, "Book", Kind::Book, "First\nSecond", None).unwrap();
     p.enable_history(&root.join("local")).unwrap();
     p
 }
-fn write(p: &mut Project, i: usize, text: &str) {
+pub(super) fn write(p: &mut Project, i: usize, text: &str) {
     assert!(matches!(p.save_draft(i, text).unwrap(), SaveOutcome::Saved));
     p.checkpoint(i, "Session").unwrap();
 }

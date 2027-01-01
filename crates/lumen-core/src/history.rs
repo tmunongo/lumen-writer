@@ -14,6 +14,7 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 mod structure;
+mod writing;
 pub(crate) use structure::Document;
 pub use structure::StructureReview;
 
@@ -133,6 +134,8 @@ impl History {
             CREATE TABLE IF NOT EXISTS revisions(id TEXT PRIMARY KEY, sheet TEXT, meta TEXT, hash TEXT, saved INTEGER, pinned INTEGER DEFAULT 0);
             CREATE INDEX IF NOT EXISTS by_sheet ON revisions(sheet, saved DESC);
             CREATE TABLE IF NOT EXISTS pending(sheet TEXT PRIMARY KEY, parent TEXT, text TEXT);
+            CREATE TABLE IF NOT EXISTS branches(sheet TEXT, name TEXT, text TEXT NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(sheet,name));
+            CREATE TABLE IF NOT EXISTS writing(day TEXT PRIMARY KEY, words INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS reviews(sheet TEXT, base TEXT, other TEXT, text TEXT, PRIMARY KEY(sheet,base,other));
         "))?;
         Ok(Self {

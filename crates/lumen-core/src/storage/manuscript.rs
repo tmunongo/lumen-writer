@@ -122,6 +122,7 @@ impl Project {
                 words: tail.split_whitespace().count(),
                 goal: Default::default(),
                 shot_notes: None,
+                status: None,
                 publish_heading: false,
             },
         );
